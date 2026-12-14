@@ -1,3 +1,4 @@
+#[cfg(target_os = "linux")]
 use crate::engine::paths::icon_png_file;
 
 pub fn send_notification(title: impl Into<String>, body: impl Into<String>) {
@@ -17,9 +18,6 @@ pub fn send_notification(title: impl Into<String>, body: impl Into<String>) {
                 notif.icon(s);
             }
         }
-
-        #[cfg(not(target_os = "linux"))]
-        let _ = icon_png_file;
 
         if let Err(err) = notif.show() {
             log::warn!("Notifikasi desktop gagal dikirim: {err}");

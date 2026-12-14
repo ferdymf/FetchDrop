@@ -35,13 +35,13 @@
 - **Smart Resolution & Container Picker**: Anti-storyboard stream filter detects real available streams up to **4K (2160p)** with container choices (`Format Asli`, `MP4`, `MKV`).
 - **MP3 Audio Extractor**: Extracts clean CBR MP3 (`320 kbps`, `192 kbps`, `128 kbps`) with embedded cover art and metadata.
 - **Live Streaming Progress (Speed & ETA)**: Powered by async `tokio` subprocess streaming with smooth frame-eased progress bars, transferred/total size, transfer speed, and ETA.
-- **Auto Clipboard Detection & Shortcuts**: Detects supported media URLs on window focus (with deduplication) plus global `Ctrl+V` / `Cmd+V` paste-and-analyze.
+- **Stateless Portable Workflow**: Starts clean every launch with zero saved URL history or config files; clears the input & preview automatically after each completed download, with explicit Paste button & `Ctrl+V` / `Cmd+V` shortcut.
 - **Native OS Integrations**:
   - Cross-platform desktop notifications (`notify-rust` — WinRT Toast on Windows, freedesktop D-Bus on Linux, Notification Center on macOS).
   - Native folder picker (`rfd`) & native file manager reveal (`open`).
   - Cross-platform single-instance OS file lock (`std::fs::File::try_lock`).
   - Graceful process-tree cancellation (`taskkill /F /T` on Windows, process-group `SIGTERM`/`SIGKILL` on Unix) with retry-backoff partial file cleanup (`.part`, `.ytdl`, `.temp`, `.fNNN.*`).
-  - Atomic JSON config persistence (100% compatible with v1 `~/.fetchdrop_engine/.fetchdrop_config.json`) & rotating logs (`256 KB`, 2 backups).
+  - Rotating error log (`256 KB`, 2 backups) written only when warnings/errors occur.
 
 ---
 
@@ -115,7 +115,7 @@ FetchDrop/
 ├── src/
 │   ├── main.rs                 # Entry point, single-instance lock, iced bootstrap
 │   ├── core/
-│   │   ├── config.rs           # Atomic JSON config load/save & folder formatting
+│   │   ├── config.rs           # DownloadMode enum, default download folder & label formatting
 │   │   ├── format.rs           # Platform URL regexes, quality/codec/size helpers
 │   │   ├── progress.rs         # yt-dlp stdout progress, speed & ETA parser
 │   │   └── cleanup.rs          # Partial download cleanup with retry backoff

@@ -27,10 +27,6 @@ pub fn dependency_dir() -> PathBuf {
         .join(ENGINE_DIR_NAME)
 }
 
-pub fn config_file() -> PathBuf {
-    dependency_dir().join(".fetchdrop_config.json")
-}
-
 pub fn log_file() -> PathBuf {
     dependency_dir().join("fetchdrop.log")
 }
@@ -39,6 +35,7 @@ pub fn lock_file() -> PathBuf {
     dependency_dir().join("fetchdrop.lock")
 }
 
+#[cfg(target_os = "linux")]
 pub fn icon_png_file() -> PathBuf {
     dependency_dir().join("icon.png")
 }
@@ -111,6 +108,7 @@ pub fn ffmpeg_location() -> Option<PathBuf> {
     }
 }
 
+#[cfg(target_os = "linux")]
 pub fn ensure_cached_icon_png(png_bytes: &[u8]) {
     let dir = dependency_dir();
     if fs::create_dir_all(&dir).is_ok() {
@@ -120,6 +118,9 @@ pub fn ensure_cached_icon_png(png_bytes: &[u8]) {
         }
     }
 }
+
+#[cfg(not(target_os = "linux"))]
+pub fn ensure_cached_icon_png(_png_bytes: &[u8]) {}
 
 pub fn engine_download_spec() -> Result<EngineDownloadSpec, String> {
     match (std::env::consts::OS, std::env::consts::ARCH) {

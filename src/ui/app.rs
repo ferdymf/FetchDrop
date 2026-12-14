@@ -6,12 +6,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::core::cleanup::{CleanupContext, cleanup_partial_files};
-use crate::core::config::{
-    AppConfig, DownloadMode, format_folder_label, load_config, save_config,
-};
-use crate::core::format::{
-    AUDIO_QUALITY_OPTIONS, VIDEO_QUALITY_OPTIONS, detect_platform, is_valid_url,
-};
+use crate::core::config::{DownloadMode, default_download_folder, format_folder_label};
+use crate::core::format::{VIDEO_QUALITY_OPTIONS, detect_platform, is_valid_url};
 use crate::engine::downloader::{
     DownloadEvent, DownloadRequest, download_stream, update_ytdlp_engine,
 };
@@ -29,24 +25,14 @@ pub enum StatusTone {
     Error,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ClipboardPurpose {
-    FocusAutoDetect,
-    ManualPaste,
-}
-
 #[derive(Debug, Clone)]
 pub enum Message {
     // Lifecycle & Global Events
     Tick(Instant),
-    WindowFocused,
     CloseRequested,
     GlobalPasteShortcut,
     EscapePressed,
-    ClipboardRead {
-        purpose: ClipboardPurpose,
-        text: Option<String>,
-    },
+    ClipboardRead(Option<String>),
 
     // Engine Installer / Splash
     EngineInstallEvent(InstallEvent),
@@ -88,7 +74,7 @@ pub enum Message {
 }
 
 pub struct FetchDropApp {
-    pub config: AppConfig,
+    pub download_folder: PathBuf,
     pub folder_label: String,
     pub mode: DownloadMode,
 
@@ -129,8 +115,7 @@ pub struct FetchDropApp {
     pub display_progress: f32,
     pub last_tick: Option<Instant>,
 
-    // Clipboard dedup & close confirmation modal
-    pub last_clipboard: String,
+    // Close confirmation modal
     pub confirm_close_modal: bool,
     pub is_exiting: bool,
 }
@@ -139,32 +124,10 @@ impl FetchDropApp {
     pub fn boot() -> (Self, Task<Message>) {
         ensure_cached_icon_png(ICON_PNG_BYTES);
 
-        let config = load_config();
-        let folder_label = format_folder_label(&config.download_folder);
-        let mode = config.last_mode;
+        let download_folder = default_download_folder();
+        let folder_label = format_folder_label(&download_folder);
         let ready = engine_is_ready();
-
         let default_resolutions = default_video_resolutions();
-
-        let selected_video_quality = if default_resolutions.contains(&config.last_quality) {
-            config.last_quality.clone()
-        } else {
-            "Best".to_string()
-        };
-
-        let selected_audio_quality = if AUDIO_QUALITY_OPTIONS
-            .iter()
-            .any(|opt| *opt == config.last_quality)
-        {
-            config.last_quality.clone()
-        } else {
-            "320 kbps".to_string()
-        };
-
-        let selected_container = match config.last_container.as_str() {
-            "MP4" | "MKV" | "Format Asli" => config.last_container.clone(),
-            _ => "Format Asli".to_string(),
-        };
 
         let shutdown_flag = Arc::new(AtomicBool::new(false));
         let (status_text, status_tone) = if ready {
@@ -177,9 +140,9 @@ impl FetchDropApp {
         };
 
         let app = Self {
-            config,
+            download_folder,
             folder_label,
-            mode,
+            mode: DownloadMode::Video,
             engine_ready: ready,
             show_splash: !ready,
             splash_status: "Memeriksa komponen sistem...".to_string(),
@@ -194,9 +157,9 @@ impl FetchDropApp {
             thumbnail_handle: None,
             info_error: None,
             available_resolutions: default_resolutions,
-            selected_video_quality,
-            selected_audio_quality,
-            selected_container,
+            selected_video_quality: "Best".to_string(),
+            selected_audio_quality: "320 kbps".to_string(),
+            selected_container: "Format Asli".to_string(),
             is_downloading: false,
             cancel_flag: Arc::new(AtomicBool::new(false)),
             shutdown_flag: shutdown_flag.clone(),
@@ -207,7 +170,6 @@ impl FetchDropApp {
             target_progress: 0.0,
             display_progress: 0.0,
             last_tick: None,
-            last_clipboard: String::new(),
             confirm_close_modal: false,
             is_exiting: false,
         };
@@ -261,21 +223,14 @@ impl FetchDropApp {
                 Task::none()
             }
 
-            Message::WindowFocused => {
-                if self.clipboard_blocked() {
-                    return Task::none();
-                }
-                read_clipboard_async(ClipboardPurpose::FocusAutoDetect)
-            }
-
             Message::GlobalPasteShortcut | Message::PasteUrl => {
                 if self.clipboard_blocked() {
                     return Task::none();
                 }
-                read_clipboard_async(ClipboardPurpose::ManualPaste)
+                read_clipboard_async()
             }
 
-            Message::ClipboardRead { purpose, text } => {
+            Message::ClipboardRead(text) => {
                 if self.clipboard_blocked() {
                     return Task::none();
                 }
@@ -283,38 +238,18 @@ impl FetchDropApp {
                     return Task::none();
                 };
 
-                match purpose {
-                    ClipboardPurpose::FocusAutoDetect => {
-                        if clip != self.last_clipboard
-                            && is_valid_url(&clip)
-                            && clip != self.url_input.trim()
-                        {
-                            self.last_clipboard = clip.clone();
-                            self.url_input = clip;
-                            self.fetch_token += 1;
-                            self.is_fetching_info = false;
-                            self.reset_media_state();
-                            if self.engine_ready {
-                                return self.start_media_check();
-                            }
-                        }
-                    }
-                    ClipboardPurpose::ManualPaste => {
-                        let changed = clip != self.url_input.trim();
-                        self.url_input = clip.clone();
-                        self.last_clipboard = clip;
-                        if changed {
-                            self.fetch_token += 1;
-                            self.is_fetching_info = false;
-                            self.reset_media_state();
-                        }
-                        if is_valid_url(&self.url_input)
-                            && self.engine_ready
-                            && !self.is_fetching_info
-                        {
-                            return self.start_media_check();
-                        }
-                    }
+                let changed = clip != self.url_input.trim();
+                self.url_input = clip;
+                if changed {
+                    self.fetch_token += 1;
+                    self.is_fetching_info = false;
+                    self.reset_media_state();
+                }
+                if is_valid_url(&self.url_input)
+                    && self.engine_ready
+                    && !self.is_fetching_info
+                {
+                    return self.start_media_check();
                 }
                 Task::none()
             }
@@ -334,7 +269,6 @@ impl FetchDropApp {
                     Task::none()
                 } else {
                     self.shutdown_flag.store(true, Ordering::Relaxed);
-                    self.persist_config();
                     iced::exit()
                 }
             }
@@ -346,7 +280,6 @@ impl FetchDropApp {
                 self.is_exiting = true;
                 self.shutdown_flag.store(true, Ordering::Relaxed);
                 self.cancel_flag.store(true, Ordering::Relaxed);
-                self.persist_config();
 
                 let pid = self.active_pid.take();
                 let cleanup_slot = self.cleanup_slot.clone();
@@ -428,7 +361,6 @@ impl FetchDropApp {
                 self.fetch_token += 1;
                 self.is_fetching_info = false;
                 self.reset_media_state();
-                self.persist_config();
                 Task::none()
             }
 
@@ -437,7 +369,6 @@ impl FetchDropApp {
                     return Task::none();
                 }
                 self.selected_video_quality = q;
-                self.persist_config();
                 Task::none()
             }
 
@@ -446,7 +377,6 @@ impl FetchDropApp {
                     return Task::none();
                 }
                 self.selected_audio_quality = q;
-                self.persist_config();
                 Task::none()
             }
 
@@ -455,7 +385,6 @@ impl FetchDropApp {
                     return Task::none();
                 }
                 self.selected_container = c;
-                self.persist_config();
                 Task::none()
             }
 
@@ -468,7 +397,11 @@ impl FetchDropApp {
                     .media_info
                     .as_ref()
                     .is_some_and(|info| info.url != self.url_input.trim());
-                if stale_media || self.info_error.is_some() || self.is_fetching_info {
+                if stale_media
+                    || self.info_error.is_some()
+                    || self.is_fetching_info
+                    || self.status_tone != StatusTone::Neutral
+                {
                     self.fetch_token += 1;
                     self.is_fetching_info = false;
                     self.reset_media_state();
@@ -560,7 +493,7 @@ impl FetchDropApp {
 
                 let req = DownloadRequest {
                     url,
-                    folder: PathBuf::from(&self.config.download_folder),
+                    folder: self.download_folder.clone(),
                     mode: self.mode,
                     quality,
                     container: self.selected_container.clone(),
@@ -622,8 +555,11 @@ impl FetchDropApp {
                         format!("Tersimpan: {title_short}"),
                     );
 
+                    self.url_input.clear();
+                    self.fetch_token += 1;
+                    self.reset_media_state();
                     self.set_status(
-                        "Berkas berhasil disimpan ke folder tujuan.",
+                        format!("Selesai: {title_short}"),
                         StatusTone::Success,
                         Some(1.0),
                     );
@@ -648,10 +584,12 @@ impl FetchDropApp {
             },
 
             Message::OpenOutputFolder => {
-                let folder = PathBuf::from(&self.config.download_folder);
-                if folder.is_dir() {
-                    if let Err(err) = open::that(&folder) {
-                        log::warn!("Gagal membuka folder {}: {err}", folder.display());
+                if self.download_folder.is_dir() {
+                    if let Err(err) = open::that(&self.download_folder) {
+                        log::warn!(
+                            "Gagal membuka folder {}: {err}",
+                            self.download_folder.display()
+                        );
                         self.set_status(
                             "Gagal membuka folder tujuan di file manager.",
                             StatusTone::Error,
@@ -672,7 +610,7 @@ impl FetchDropApp {
                 if self.is_downloading || self.is_exiting {
                     return Task::none();
                 }
-                let initial = PathBuf::from(&self.config.download_folder);
+                let initial = self.download_folder.clone();
                 Task::perform(
                     async move {
                         let mut dialog = rfd::AsyncFileDialog::new()
@@ -690,9 +628,8 @@ impl FetchDropApp {
                 if let Some(path) = picked
                     && path.is_dir()
                 {
-                    self.config.download_folder = path.to_string_lossy().into_owned();
-                    self.folder_label = format_folder_label(&self.config.download_folder);
-                    self.persist_config();
+                    self.folder_label = format_folder_label(&path);
+                    self.download_folder = path;
                 }
                 Task::none()
             }
@@ -757,7 +694,6 @@ impl FetchDropApp {
 
     pub fn subscription(&self) -> Subscription<Message> {
         let events = event::listen_with(|evt, status, _id| match evt {
-            Event::Window(window::Event::Focused) => Some(Message::WindowFocused),
             Event::Window(window::Event::CloseRequested) => Some(Message::CloseRequested),
             Event::Keyboard(keyboard::Event::KeyPressed {
                 key, modifiers, ..
@@ -861,16 +797,6 @@ impl FetchDropApp {
             self.target_progress = p.clamp(0.0, 1.0);
         }
     }
-
-    fn persist_config(&mut self) {
-        self.config.last_mode = self.mode;
-        self.config.last_quality = match self.mode {
-            DownloadMode::Video => self.selected_video_quality.clone(),
-            DownloadMode::Audio => self.selected_audio_quality.clone(),
-        };
-        self.config.last_container = self.selected_container.clone();
-        save_config(&self.config);
-    }
 }
 
 fn default_video_resolutions() -> Vec<String> {
@@ -880,7 +806,7 @@ fn default_video_resolutions() -> Vec<String> {
         .collect()
 }
 
-fn read_clipboard_async(purpose: ClipboardPurpose) -> Task<Message> {
+fn read_clipboard_async() -> Task<Message> {
     Task::perform(
         async {
             tokio::task::spawn_blocking(clipboard::read_text)
@@ -888,6 +814,6 @@ fn read_clipboard_async(purpose: ClipboardPurpose) -> Task<Message> {
                 .ok()
                 .flatten()
         },
-        move |text| Message::ClipboardRead { purpose, text },
+        Message::ClipboardRead,
     )
 }
