@@ -1,5 +1,21 @@
-/target
-Cargo.lock.bak
-*.log
+/target/
+/dist/
 .DS_Store
 Thumbs.db
+*.swp
+*.swo
+*~
+
+# Secrets & local credentials
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Editors & logs
+.vscode/
+.idea/
+*.log
+*.bak

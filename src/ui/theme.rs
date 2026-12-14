@@ -79,7 +79,11 @@ pub fn input_bar_style(has_text: bool) -> impl Fn(&Theme) -> container::Style {
     move |_theme| container::Style {
         background: Some(Background::Color(BG_SURFACE)),
         border: Border {
-            color: if has_text { BORDER_STRONG } else { BORDER_SUBTLE },
+            color: if has_text {
+                BORDER_STRONG
+            } else {
+                BORDER_SUBTLE
+            },
             width: 1.0,
             radius: 11.0.into(),
         },
@@ -336,7 +340,10 @@ pub fn icon_button_style(is_clear: bool) -> impl Fn(&Theme, button::Status) -> b
         let (bg, fg) = match status {
             button::Status::Hovered => {
                 if is_clear {
-                    (Color::from_rgba(0.937, 0.267, 0.267, 0.16), color!(0xFCA5A5))
+                    (
+                        Color::from_rgba(0.937, 0.267, 0.267, 0.16),
+                        color!(0xFCA5A5),
+                    )
                 } else {
                     (BG_SURFACE_HOVER, TEXT_MAIN)
                 }

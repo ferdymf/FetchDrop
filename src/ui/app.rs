@@ -210,7 +210,8 @@ impl FetchDropApp {
                 if self.show_splash {
                     let sdiff = self.splash_target - self.splash_display;
                     if sdiff.abs() > 0.001 {
-                        self.splash_display = (self.splash_display + sdiff * smooth).clamp(0.0, 1.0);
+                        self.splash_display =
+                            (self.splash_display + sdiff * smooth).clamp(0.0, 1.0);
                     } else {
                         self.splash_display = self.splash_target;
                     }
@@ -245,10 +246,7 @@ impl FetchDropApp {
                     self.is_fetching_info = false;
                     self.reset_media_state();
                 }
-                if is_valid_url(&self.url_input)
-                    && self.engine_ready
-                    && !self.is_fetching_info
-                {
+                if is_valid_url(&self.url_input) && self.engine_ready && !self.is_fetching_info {
                     return self.start_media_check();
                 }
                 Task::none()
@@ -287,9 +285,10 @@ impl FetchDropApp {
                 Task::perform(
                     async move {
                         if let Some(p) = pid {
-                            let _ =
-                                tokio::task::spawn_blocking(move || process::terminate_process_tree(p))
-                                    .await;
+                            let _ = tokio::task::spawn_blocking(move || {
+                                process::terminate_process_tree(p)
+                            })
+                            .await;
                         }
                         tokio::time::sleep(Duration::from_millis(600)).await;
                         let ctx = cleanup_slot.lock().ok().and_then(|mut g| g.take());
@@ -431,21 +430,22 @@ impl FetchDropApp {
                 match result {
                     Ok(info) => {
                         let mut info = *info;
-                        if self.mode == DownloadMode::Video && !info.available_resolutions.is_empty()
+                        if self.mode == DownloadMode::Video
+                            && !info.available_resolutions.is_empty()
                         {
                             self.available_resolutions = info.available_resolutions.clone();
                             if !self
                                 .available_resolutions
                                 .contains(&self.selected_video_quality)
                             {
-                                self.selected_video_quality =
-                                    self.available_resolutions[0].clone();
+                                self.selected_video_quality = self.available_resolutions[0].clone();
                             }
                         }
 
-                        self.thumbnail_handle = info.thumbnail.take().map(|px| {
-                            image::Handle::from_rgba(px.width, px.height, px.rgba)
-                        });
+                        self.thumbnail_handle = info
+                            .thumbnail
+                            .take()
+                            .map(|px| image::Handle::from_rgba(px.width, px.height, px.rgba));
                         self.media_info = Some(info);
                         self.info_error = None;
                         self.set_status(
@@ -597,11 +597,7 @@ impl FetchDropApp {
                         );
                     }
                 } else {
-                    self.set_status(
-                        "Folder tujuan tidak ditemukan.",
-                        StatusTone::Error,
-                        None,
-                    );
+                    self.set_status("Folder tujuan tidak ditemukan.", StatusTone::Error, None);
                 }
                 Task::none()
             }
@@ -695,9 +691,7 @@ impl FetchDropApp {
     pub fn subscription(&self) -> Subscription<Message> {
         let events = event::listen_with(|evt, status, _id| match evt {
             Event::Window(window::Event::CloseRequested) => Some(Message::CloseRequested),
-            Event::Keyboard(keyboard::Event::KeyPressed {
-                key, modifiers, ..
-            }) => {
+            Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => {
                 if key == keyboard::Key::Named(keyboard::key::Named::Escape) {
                     return Some(Message::EscapePressed);
                 }
@@ -785,12 +779,7 @@ impl FetchDropApp {
         self.set_status("Siap mengunduh", StatusTone::Neutral, Some(0.0));
     }
 
-    fn set_status(
-        &mut self,
-        text: impl Into<String>,
-        tone: StatusTone,
-        progress: Option<f32>,
-    ) {
+    fn set_status(&mut self, text: impl Into<String>, tone: StatusTone, progress: Option<f32>) {
         self.status_text = text.into();
         self.status_tone = tone;
         if let Some(p) = progress {

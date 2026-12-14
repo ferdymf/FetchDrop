@@ -78,7 +78,8 @@ mod tests {
 
     #[test]
     fn truncates_long_folder_labels() {
-        let long = Path::new("/very/deep/nested/directory/structure/for/fetchdrop/downloads/archive");
+        let long =
+            Path::new("/very/deep/nested/directory/structure/for/fetchdrop/downloads/archive");
         let formatted = format_folder_label(long);
         assert!(formatted.starts_with("…/"));
         assert!(formatted.ends_with("downloads/archive"));

@@ -3,9 +3,12 @@ name = "fetchdrop"
 version = "2.0.3"
 edition = "2024"
 rust-version = "1.92"
-description = "Universal cross-platform desktop media downloader & MP3 extractor built in pure Rust"
+description = "Portable cross-platform media downloader & MP3 extractor written in Rust with iced"
 license = "MIT"
 repository = "https://github.com/ferdymf/FetchDrop"
+readme = "README.md"
+keywords = ["downloader", "yt-dlp", "ffmpeg", "iced", "mp3"]
+categories = ["gui", "multimedia::video", "multimedia::audio"]
 
 [dependencies]
 iced = { version = "0.14", features = ["tokio", "image-without-codecs", "svg", "fira-sans"] }

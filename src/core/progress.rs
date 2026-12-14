@@ -20,22 +20,19 @@ pub enum ParsedLine {
 static RE_DOWNLOAD_PCT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\[download\]\s+(\d+(?:\.\d+)?)%").expect("valid pct regex"));
 
-static RE_FSTREAM_SUFFIX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\.f\d{2,5}\.[^.]+$").expect("valid fstream suffix regex")
-});
+static RE_FSTREAM_SUFFIX: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\.f\d{2,5}\.[^.]+$").expect("valid fstream suffix regex"));
 
 static RE_SIZE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\bof\s+~?\s*([\d.]+(?:TiB|GiB|MiB|KiB|TB|GB|MB|KB|B))")
         .expect("valid size regex")
 });
 
-static RE_SPEED: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\bat\s+([^\s]+/s)").expect("valid speed regex")
-});
+static RE_SPEED: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\bat\s+([^\s]+/s)").expect("valid speed regex"));
 
-static RE_ETA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\bETA\s+([0-9:]+)").expect("valid eta regex")
-});
+static RE_ETA: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\bETA\s+([0-9:]+)").expect("valid eta regex"));
 
 pub fn parse_ytdlp_line(raw: &str) -> Option<ParsedLine> {
     let line = raw.trim();

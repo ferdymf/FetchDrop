@@ -1,4 +1,4 @@
-name: Release Portable Multi-OS Binaries
+name: Release
 
 on:
   push:
@@ -17,13 +17,15 @@ jobs:
     name: Build Windows Portable (.exe)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc
 
-      - uses: Swatinem/rust-cache@v2
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
 
       - name: Build portable Windows executable (static CRT)
         run: cargo build --release --locked --target x86_64-pc-windows-msvc
@@ -45,7 +47,8 @@ jobs:
             }
           }
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v7
         with:
           name: FetchDrop-windows-x86_64
           path: FetchDrop-windows-x86_64.exe
@@ -62,7 +65,7 @@ jobs:
           - arch: aarch64
             runner: ubuntu-22.04-arm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Linux build & AppImage tools
         run: |
@@ -79,8 +82,11 @@ jobs:
             desktop-file-utils \
             file
 
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
 
       - name: Build release binary
         run: |
@@ -106,7 +112,7 @@ jobs:
           cat > "$APPDIR/fetchdrop.desktop" << 'EOF'
           [Desktop Entry]
           Name=FetchDrop
-          Comment=Universal Social Media Downloader & MP3 Extractor
+          Comment=Portable Cross-Platform Media Downloader & MP3 Extractor
           Exec=fetchdrop
           Icon=fetchdrop
           Terminal=false
@@ -136,7 +142,8 @@ jobs:
           file "$OUTPUT"
           ls -lh "$OUTPUT"
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v7
         with:
           name: FetchDrop-linux-${{ matrix.arch }}
           path: FetchDrop-linux-${{ matrix.arch }}.AppImage
@@ -145,13 +152,15 @@ jobs:
     name: Build macOS Portable Universal (.dmg)
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
 
-      - uses: Swatinem/rust-cache@v2
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
 
       - name: Build Apple Silicon & Intel binaries
         run: |
@@ -223,23 +232,59 @@ jobs:
           hdiutil create -volname "FetchDrop" -srcfolder "$DMG_STAGE" -ov -format UDZO FetchDrop-macos-universal.dmg
           ls -lh FetchDrop-macos-universal.dmg
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v7
         with:
           name: FetchDrop-macos-universal
           path: FetchDrop-macos-universal.dmg
 
-  publish-release:
+  publish:
     name: Publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [build-windows, build-linux, build-macos]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v8
         with:
-          path: artifacts
+          path: dist
           merge-multiple: true
 
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: artifacts/*
-          generate_release_notes: true
+      - name: Generate SHA256SUMS.txt
+        working-directory: dist
+        run: |
+          LC_ALL=C sha256sum FetchDrop-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          NOTES_FILE="$(mktemp)"
+          CHANGELOG_SECTION="$(sh ./scripts/extract-changelog.sh "$TAG" CHANGELOG.md || true)"
+          if [ -n "$CHANGELOG_SECTION" ]; then
+            {
+              printf '## Changelog\n\n'
+              printf '%s\n\n' "$CHANGELOG_SECTION"
+              printf -- '---\n\n'
+            } > "$NOTES_FILE"
+          fi
+          cat >> "$NOTES_FILE" <<'EOF'
+          ### Download
+
+          Download the portable binary for your platform below and verify with `SHA256SUMS.txt`:
+
+          - **Windows (`x86_64`)**: `FetchDrop-windows-x86_64.exe`
+          - **Linux (`x86_64` / `aarch64`)**: `FetchDrop-linux-x86_64.AppImage` / `FetchDrop-linux-aarch64.AppImage`
+          - **macOS (Universal)**: `FetchDrop-macos-universal.dmg`
+          EOF
+
+          gh release create "$TAG" \
+            dist/FetchDrop-* \
+            dist/SHA256SUMS.txt \
+            --title "FetchDrop ${TAG}" \
+            --notes "$(cat "$NOTES_FILE")" \
+            --generate-notes

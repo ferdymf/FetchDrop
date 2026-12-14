@@ -83,9 +83,11 @@ fn view_sidebar<'a>(app: &'a FetchDropApp) -> Element<'a, Message> {
                     theme::TEXT_SECONDARY
                 }
             ),
-            text("Video")
-                .size(13)
-                .font(if is_video { font_semibold() } else { Font::with_name("Fira Sans") }),
+            text("Video").size(13).font(if is_video {
+                font_semibold()
+            } else {
+                Font::with_name("Fira Sans")
+            }),
         ]
         .spacing(10)
         .align_y(Alignment::Center),
@@ -109,9 +111,11 @@ fn view_sidebar<'a>(app: &'a FetchDropApp) -> Element<'a, Message> {
                     theme::TEXT_SECONDARY
                 }
             ),
-            text("Audio MP3")
-                .size(13)
-                .font(if !is_video { font_semibold() } else { Font::with_name("Fira Sans") }),
+            text("Audio MP3").size(13).font(if !is_video {
+                font_semibold()
+            } else {
+                Font::with_name("Fira Sans")
+            }),
         ]
         .spacing(10)
         .align_y(Alignment::Center),
@@ -330,9 +334,14 @@ fn view_media_card<'a>(app: &'a FetchDropApp) -> Element<'a, Message> {
             .style(theme::thumbnail_frame_style);
 
         let mut badge_row = row![
-            container(text(info.platform.label()).size(10).font(font_semibold()).color(theme::TEXT_MAIN))
-                .padding([2, 7])
-                .style(theme::accent_badge_style(info.platform.badge_color())),
+            container(
+                text(info.platform.label())
+                    .size(10)
+                    .font(font_semibold())
+                    .color(theme::TEXT_MAIN)
+            )
+            .padding([2, 7])
+            .style(theme::accent_badge_style(info.platform.badge_color())),
         ]
         .spacing(6)
         .align_y(Alignment::Center);
@@ -396,15 +405,11 @@ fn view_media_card<'a>(app: &'a FetchDropApp) -> Element<'a, Message> {
         .spacing(4)
         .width(Length::Fill);
 
-        return container(
-            row![thumb, details]
-                .spacing(14)
-                .align_y(Alignment::Center),
-        )
-        .width(Length::Fill)
-        .padding(12)
-        .style(theme::surface_card_style)
-        .into();
+        return container(row![thumb, details].spacing(14).align_y(Alignment::Center))
+            .width(Length::Fill)
+            .padding(12)
+            .style(theme::surface_card_style)
+            .into();
     }
 
     if let Some(err) = &app.info_error {
@@ -577,7 +582,9 @@ fn view_action_footer<'a>(app: &'a FetchDropApp) -> Element<'a, Message> {
     let folder_open_btn = button(
         row![
             icon(IconKind::Folder, 14.0, theme::TEXT_MUTED),
-            text(&app.folder_label).size(12).color(theme::TEXT_SECONDARY),
+            text(&app.folder_label)
+                .size(12)
+                .color(theme::TEXT_SECONDARY),
         ]
         .spacing(7)
         .align_y(Alignment::Center),

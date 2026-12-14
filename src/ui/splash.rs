@@ -62,13 +62,11 @@ pub fn view_splash<'a>(
             .girth(5.0)
             .style(theme::progress_bar_style(bar_color)),
         row![
-            text(error.unwrap_or(status))
-                .size(12)
-                .color(if is_error {
-                    theme::ERROR
-                } else {
-                    theme::TEXT_SECONDARY
-                }),
+            text(error.unwrap_or(status)).size(12).color(if is_error {
+                theme::ERROR
+            } else {
+                theme::TEXT_SECONDARY
+            }),
             space::horizontal(),
             text(pct_text)
                 .size(12)

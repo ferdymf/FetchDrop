@@ -33,17 +33,9 @@ pub struct DownloadRequest {
 
 #[derive(Debug, Clone)]
 pub enum DownloadEvent {
-    Started {
-        pid: Option<u32>,
-    },
-    Progress {
-        ratio: f32,
-        status: String,
-    },
-    Stage {
-        ratio: f32,
-        status: String,
-    },
+    Started { pid: Option<u32> },
+    Progress { ratio: f32, status: String },
+    Stage { ratio: f32, status: String },
     Completed,
     Cancelled,
     Failed(String),
@@ -54,258 +46,264 @@ pub fn download_stream(
     cancel_flag: Arc<AtomicBool>,
     cleanup_slot: Arc<Mutex<Option<CleanupContext>>>,
 ) -> impl Stream<Item = DownloadEvent> + Send {
-    iced::stream::channel(64, move |mut output: mpsc::Sender<DownloadEvent>| async move {
-        let bin = ytdlp_bin();
-        if !bin.exists() {
-            let _ = output
-                .send(DownloadEvent::Failed(
-                    "File mesin yt-dlp tidak ditemukan.".to_string(),
-                ))
-                .await;
-            return;
-        }
-
-        let preexisting = snapshot_partial_files(&req.folder).await;
-        if let Ok(mut guard) = cleanup_slot.lock() {
-            *guard = Some(CleanupContext::new(req.folder.clone(), preexisting));
-        }
-
-        let mut cmd = Command::new(&bin);
-        configure_killable_group(&mut cmd);
-        cmd.kill_on_drop(true)
-            .env("PYTHONUTF8", "1")
-            .env("PYTHONIOENCODING", "utf-8")
-            .args(["--newline", "--no-warnings", "--no-colors"]);
-
-        if is_pure_playlist_url(&req.url) {
-            cmd.args(["--playlist-items", "1"]);
-        } else {
-            cmd.arg("--no-playlist");
-        }
-
-        if let Some(ff_loc) = ffmpeg_location() {
-            cmd.arg("--ffmpeg-location").arg(ff_loc);
-        }
-
-        match req.mode {
-            DownloadMode::Video => {
-                let template = req
-                    .folder
-                    .join("%(uploader).20s - %(title).40s [%(height)sp].%(ext)s");
-                cmd.args(["-f", VIDEO_FORMAT_SELECTOR]);
-                if let Some(sort) = video_format_sort(&req.quality) {
-                    cmd.args(["-S", sort]);
-                }
-                cmd.arg("--windows-filenames").arg("-o").arg(template);
-
-                if let Some(container) = container_merge_arg(&req.container) {
-                    cmd.args(["--merge-output-format", container]);
-                }
-            }
-            DownloadMode::Audio => {
-                let template = req
-                    .folder
-                    .join("%(uploader).20s - %(title).40s.%(ext)s");
-                cmd.args(["-f", "ba/b", "--windows-filenames", "-o"])
-                    .arg(template)
-                    .args([
-                        "--convert-thumbnails",
-                        "jpg",
-                        "--embed-thumbnail",
-                        "--embed-metadata",
-                        "--extract-audio",
-                        "--audio-format",
-                        "mp3",
-                        "--audio-quality",
-                        audio_quality_arg(&req.quality),
-                    ]);
-            }
-        }
-
-        cmd.arg("--")
-            .arg(&req.url)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-
-        let mut child = match cmd.spawn() {
-            Ok(c) => c,
-            Err(err) => {
-                log::error!("Gagal memulai proses yt-dlp: {err}");
+    iced::stream::channel(
+        64,
+        move |mut output: mpsc::Sender<DownloadEvent>| async move {
+            let bin = ytdlp_bin();
+            if !bin.exists() {
                 let _ = output
-                    .send(DownloadEvent::Failed(format!(
-                        "Gagal memulai unduhan: {err}"
-                    )))
+                    .send(DownloadEvent::Failed(
+                        "File mesin yt-dlp tidak ditemukan.".to_string(),
+                    ))
                     .await;
                 return;
             }
-        };
 
-        let pid = child.id();
-        let _ = output.send(DownloadEvent::Started { pid }).await;
-
-        if cancel_flag.load(Ordering::Relaxed) {
-            if let Some(p) = pid {
-                let _ = tokio::task::spawn_blocking(move || terminate_process_tree(p)).await;
+            let preexisting = snapshot_partial_files(&req.folder).await;
+            if let Ok(mut guard) = cleanup_slot.lock() {
+                *guard = Some(CleanupContext::new(req.folder.clone(), preexisting));
             }
-            let _ = child.kill().await;
-        }
 
-        let stdout = child.stdout.take();
-        let stderr = child.stderr.take();
+            let mut cmd = Command::new(&bin);
+            configure_killable_group(&mut cmd);
+            cmd.kill_on_drop(true)
+                .env("PYTHONUTF8", "1")
+                .env("PYTHONIOENCODING", "utf-8")
+                .args(["--newline", "--no-warnings", "--no-colors"]);
 
-        // Read raw bytes + lossy UTF-8 so Windows local codepages never break the pipe loop.
-        let stderr_handle = tokio::spawn(async move {
-            let mut collected = String::new();
-            if let Some(err_stream) = stderr {
-                let mut reader = BufReader::new(err_stream);
-                let mut buf = Vec::with_capacity(256);
-                loop {
-                    buf.clear();
-                    match reader.read_until(b'\n', &mut buf).await {
-                        Ok(0) | Err(_) => break,
-                        Ok(_) => {
-                            if collected.len() < 4096 {
-                                let line = String::from_utf8_lossy(&buf);
-                                collected.push_str(line.trim_end_matches(['\r', '\n']));
-                                collected.push('\n');
-                            }
-                        }
+            if is_pure_playlist_url(&req.url) {
+                cmd.args(["--playlist-items", "1"]);
+            } else {
+                cmd.arg("--no-playlist");
+            }
+
+            if let Some(ff_loc) = ffmpeg_location() {
+                cmd.arg("--ffmpeg-location").arg(ff_loc);
+            }
+
+            match req.mode {
+                DownloadMode::Video => {
+                    let template = req
+                        .folder
+                        .join("%(uploader).20s - %(title).40s [%(height)sp].%(ext)s");
+                    cmd.args(["-f", VIDEO_FORMAT_SELECTOR]);
+                    if let Some(sort) = video_format_sort(&req.quality) {
+                        cmd.args(["-S", sort]);
+                    }
+                    cmd.arg("--windows-filenames").arg("-o").arg(template);
+
+                    if let Some(container) = container_merge_arg(&req.container) {
+                        cmd.args(["--merge-output-format", container]);
                     }
                 }
-            }
-            collected
-        });
-
-        let mut last_ratio: f32 = 0.0;
-        if let Some(out_stream) = stdout {
-            let mut reader = BufReader::new(out_stream);
-            let mut buf = Vec::with_capacity(256);
-            loop {
-                buf.clear();
-                match reader.read_until(b'\n', &mut buf).await {
-                    Ok(0) => break,
-                    Ok(_) => {
-                        if cancel_flag.load(Ordering::Relaxed) {
-                            if let Some(p) = pid {
-                                let _ = tokio::task::spawn_blocking(move || {
-                                    terminate_process_tree(p)
-                                })
-                                .await;
-                            }
-                            let _ = child.kill().await;
-                            break;
-                        }
-
-                        let line = String::from_utf8_lossy(&buf);
-                        if let Some(stem) = extract_destination_stem(&line)
-                            && let Ok(mut guard) = cleanup_slot.lock()
-                            && let Some(ctx) = guard.as_mut()
-                        {
-                            ctx.track_stem(stem);
-                        }
-
-                        if let Some(parsed) = parse_ytdlp_line(&line) {
-                            match parsed {
-                                ParsedLine::Progress {
-                                    ratio,
-                                    downloaded_bytes,
-                                    total_bytes,
-                                    speed,
-                                    eta,
-                                } => {
-                                    last_ratio = ratio;
-                                    let status = format_download_status(
-                                        downloaded_bytes,
-                                        total_bytes,
-                                        speed.as_deref(),
-                                        eta.as_deref(),
-                                    );
-                                    let _ = output
-                                        .send(DownloadEvent::Progress { ratio, status })
-                                        .await;
-                                }
-                                ParsedLine::Merging => {
-                                    let _ = output
-                                        .send(DownloadEvent::Stage {
-                                            ratio: last_ratio.max(0.95),
-                                            status: "Menggabungkan video & audio...".to_string(),
-                                        })
-                                        .await;
-                                }
-                                ParsedLine::ExtractingAudio => {
-                                    let _ = output
-                                        .send(DownloadEvent::Stage {
-                                            ratio: last_ratio.max(0.95),
-                                            status: "Mengonversi audio ke MP3...".to_string(),
-                                        })
-                                        .await;
-                                }
-                                ParsedLine::EmbeddingMetadata => {
-                                    let _ = output
-                                        .send(DownloadEvent::Stage {
-                                            ratio: last_ratio.max(0.97),
-                                            status: "Menyematkan metadata & sampul...".to_string(),
-                                        })
-                                        .await;
-                                }
-                            }
-                        }
-                    }
-                    Err(err) => {
-                        log::warn!("Gagal membaca stdout yt-dlp: {err}");
-                        break;
-                    }
+                DownloadMode::Audio => {
+                    let template = req.folder.join("%(uploader).20s - %(title).40s.%(ext)s");
+                    cmd.args(["-f", "ba/b", "--windows-filenames", "-o"])
+                        .arg(template)
+                        .args([
+                            "--convert-thumbnails",
+                            "jpg",
+                            "--embed-thumbnail",
+                            "--embed-metadata",
+                            "--extract-audio",
+                            "--audio-format",
+                            "mp3",
+                            "--audio-quality",
+                            audio_quality_arg(&req.quality),
+                        ]);
                 }
             }
-        }
 
-        let wait_result = tokio::time::timeout(Duration::from_secs(10), child.wait()).await;
-        let exit_status = match wait_result {
-            Ok(Ok(status)) => Some(status),
-            _ => {
+            cmd.arg("--")
+                .arg(&req.url)
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+
+            let mut child = match cmd.spawn() {
+                Ok(c) => c,
+                Err(err) => {
+                    log::error!("Gagal memulai proses yt-dlp: {err}");
+                    let _ = output
+                        .send(DownloadEvent::Failed(format!(
+                            "Gagal memulai unduhan: {err}"
+                        )))
+                        .await;
+                    return;
+                }
+            };
+
+            let pid = child.id();
+            let _ = output.send(DownloadEvent::Started { pid }).await;
+
+            if cancel_flag.load(Ordering::Relaxed) {
                 if let Some(p) = pid {
                     let _ = tokio::task::spawn_blocking(move || terminate_process_tree(p)).await;
                 }
                 let _ = child.kill().await;
-                child.wait().await.ok()
             }
-        };
 
-        let stderr_text = stderr_handle.await.unwrap_or_default();
+            let stdout = child.stdout.take();
+            let stderr = child.stderr.take();
 
-        if cancel_flag.load(Ordering::Relaxed) {
-            tokio::time::sleep(Duration::from_millis(800)).await;
-            let ctx = cleanup_slot.lock().ok().and_then(|mut g| g.take());
-            if let Some(ctx) = ctx {
-                cleanup_partial_files(&ctx).await;
+            // Read raw bytes + lossy UTF-8 so Windows local codepages never break the pipe loop.
+            let stderr_handle = tokio::spawn(async move {
+                let mut collected = String::new();
+                if let Some(err_stream) = stderr {
+                    let mut reader = BufReader::new(err_stream);
+                    let mut buf = Vec::with_capacity(256);
+                    loop {
+                        buf.clear();
+                        match reader.read_until(b'\n', &mut buf).await {
+                            Ok(0) | Err(_) => break,
+                            Ok(_) => {
+                                if collected.len() < 4096 {
+                                    let line = String::from_utf8_lossy(&buf);
+                                    collected.push_str(line.trim_end_matches(['\r', '\n']));
+                                    collected.push('\n');
+                                }
+                            }
+                        }
+                    }
+                }
+                collected
+            });
+
+            let mut last_ratio: f32 = 0.0;
+            if let Some(out_stream) = stdout {
+                let mut reader = BufReader::new(out_stream);
+                let mut buf = Vec::with_capacity(256);
+                loop {
+                    buf.clear();
+                    match reader.read_until(b'\n', &mut buf).await {
+                        Ok(0) => break,
+                        Ok(_) => {
+                            if cancel_flag.load(Ordering::Relaxed) {
+                                if let Some(p) = pid {
+                                    let _ = tokio::task::spawn_blocking(move || {
+                                        terminate_process_tree(p)
+                                    })
+                                    .await;
+                                }
+                                let _ = child.kill().await;
+                                break;
+                            }
+
+                            let line = String::from_utf8_lossy(&buf);
+                            if let Some(stem) = extract_destination_stem(&line)
+                                && let Ok(mut guard) = cleanup_slot.lock()
+                                && let Some(ctx) = guard.as_mut()
+                            {
+                                ctx.track_stem(stem);
+                            }
+
+                            if let Some(parsed) = parse_ytdlp_line(&line) {
+                                match parsed {
+                                    ParsedLine::Progress {
+                                        ratio,
+                                        downloaded_bytes,
+                                        total_bytes,
+                                        speed,
+                                        eta,
+                                    } => {
+                                        last_ratio = ratio;
+                                        let status = format_download_status(
+                                            downloaded_bytes,
+                                            total_bytes,
+                                            speed.as_deref(),
+                                            eta.as_deref(),
+                                        );
+                                        let _ = output
+                                            .send(DownloadEvent::Progress { ratio, status })
+                                            .await;
+                                    }
+                                    ParsedLine::Merging => {
+                                        let _ = output
+                                            .send(DownloadEvent::Stage {
+                                                ratio: last_ratio.max(0.95),
+                                                status: "Menggabungkan video & audio..."
+                                                    .to_string(),
+                                            })
+                                            .await;
+                                    }
+                                    ParsedLine::ExtractingAudio => {
+                                        let _ = output
+                                            .send(DownloadEvent::Stage {
+                                                ratio: last_ratio.max(0.95),
+                                                status: "Mengonversi audio ke MP3...".to_string(),
+                                            })
+                                            .await;
+                                    }
+                                    ParsedLine::EmbeddingMetadata => {
+                                        let _ = output
+                                            .send(DownloadEvent::Stage {
+                                                ratio: last_ratio.max(0.97),
+                                                status: "Menyematkan metadata & sampul..."
+                                                    .to_string(),
+                                            })
+                                            .await;
+                                    }
+                                }
+                            }
+                        }
+                        Err(err) => {
+                            log::warn!("Gagal membaca stdout yt-dlp: {err}");
+                            break;
+                        }
+                    }
+                }
             }
-            let _ = output.send(DownloadEvent::Cancelled).await;
-            return;
-        }
 
-        if let Ok(mut guard) = cleanup_slot.lock() {
-            *guard = None;
-        }
+            let wait_result = tokio::time::timeout(Duration::from_secs(10), child.wait()).await;
+            let exit_status = match wait_result {
+                Ok(Ok(status)) => Some(status),
+                _ => {
+                    if let Some(p) = pid {
+                        let _ =
+                            tokio::task::spawn_blocking(move || terminate_process_tree(p)).await;
+                    }
+                    let _ = child.kill().await;
+                    child.wait().await.ok()
+                }
+            };
 
-        if let Some(status) = exit_status
-            && status.success()
-        {
-            let _ = output.send(DownloadEvent::Completed).await;
-            return;
-        }
+            let stderr_text = stderr_handle.await.unwrap_or_default();
 
-        let code = exit_status.and_then(|s| s.code()).unwrap_or(-1);
-        let err_msg = classify_download_error(code, &stderr_text);
+            if cancel_flag.load(Ordering::Relaxed) {
+                tokio::time::sleep(Duration::from_millis(800)).await;
+                let ctx = cleanup_slot.lock().ok().and_then(|mut g| g.take());
+                if let Some(ctx) = ctx {
+                    cleanup_partial_files(&ctx).await;
+                }
+                let _ = output.send(DownloadEvent::Cancelled).await;
+                return;
+            }
 
-        log::warn!("Unduhan gagal (kode {code}): {}", stderr_text.trim());
-        let _ = output.send(DownloadEvent::Failed(err_msg)).await;
-    })
+            if let Ok(mut guard) = cleanup_slot.lock() {
+                *guard = None;
+            }
+
+            if let Some(status) = exit_status
+                && status.success()
+            {
+                let _ = output.send(DownloadEvent::Completed).await;
+                return;
+            }
+
+            let code = exit_status.and_then(|s| s.code()).unwrap_or(-1);
+            let err_msg = classify_download_error(code, &stderr_text);
+
+            log::warn!("Unduhan gagal (kode {code}): {}", stderr_text.trim());
+            let _ = output.send(DownloadEvent::Failed(err_msg)).await;
+        },
+    )
 }
 
 pub(crate) fn classify_download_error(code: i32, stderr_text: &str) -> String {
     let lower = stderr_text.to_lowercase();
-    if lower.contains("private") || lower.contains("members only") || lower.contains("age-restricted")
+    if lower.contains("private")
+        || lower.contains("members only")
+        || lower.contains("age-restricted")
     {
         "Gagal: Video privat atau memerlukan akses khusus.".to_string()
     } else if lower.contains("not a bot")

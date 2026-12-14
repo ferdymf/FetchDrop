@@ -6,7 +6,10 @@ fn main() {
         let mut res = winresource::WindowsResource::new();
         res.set_icon("assets/icon.ico")
             .set("ProductName", "FetchDrop")
-            .set("FileDescription", "FetchDrop - Universal Social Media Downloader")
+            .set(
+                "FileDescription",
+                "FetchDrop - Universal Social Media Downloader",
+            )
             .set("CompanyName", "FetchDrop")
             .set("LegalCopyright", "Copyright (c) FetchDrop");
         if let Err(err) = res.compile() {

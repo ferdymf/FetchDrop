@@ -17,10 +17,7 @@ use crate::platform::process::prepare_executable;
 
 #[derive(Debug, Clone)]
 pub enum InstallEvent {
-    Progress {
-        status: String,
-        progress: f32,
-    },
+    Progress { status: String, progress: f32 },
     Ready,
     Failed(String),
 }
@@ -243,11 +240,10 @@ async fn download_file(
     output: &mut mpsc::Sender<InstallEvent>,
     shutdown: &Arc<AtomicBool>,
 ) -> Result<(), String> {
-    let resp = client
-        .get(url)
-        .send()
-        .await
-        .map_err(|_| "Koneksi gagal! Periksa internet lalu klik 'Perbarui Mesin'.".to_string())?;
+    let resp =
+        client.get(url).send().await.map_err(|_| {
+            "Koneksi gagal! Periksa internet lalu klik 'Perbarui Mesin'.".to_string()
+        })?;
 
     if !resp.status().is_success() {
         return Err(format!(
@@ -374,8 +370,8 @@ fn write_extracted_atomic<R: io::Read>(
 
 fn extract_btbn_zip(archive_path: &Path, dest_dir: &Path) -> Result<(), String> {
     let file = File::open(archive_path).map_err(|e| format!("Gagal membuka zip FFmpeg: {e}"))?;
-    let mut zip =
-        zip::ZipArchive::new(file).map_err(|_| "Arsip FFmpeg rusak atau tidak valid.".to_string())?;
+    let mut zip = zip::ZipArchive::new(file)
+        .map_err(|_| "Arsip FFmpeg rusak atau tidak valid.".to_string())?;
 
     let mut found_ffmpeg = false;
     let mut found_ffprobe = false;
@@ -507,7 +503,10 @@ mod tests {
                 .unwrap();
             writer.write_all(b"fake-ffmpeg").unwrap();
             writer
-                .start_file("ffmpeg-master/bin/ffprobe.exe", SimpleFileOptions::default())
+                .start_file(
+                    "ffmpeg-master/bin/ffprobe.exe",
+                    SimpleFileOptions::default(),
+                )
                 .unwrap();
             writer.write_all(b"fake-ffprobe").unwrap();
             writer
@@ -519,8 +518,14 @@ mod tests {
         let win_out = dir.path().join("win_out");
         fs::create_dir_all(&win_out).unwrap();
         extract_btbn_zip(&win_zip, &win_out).unwrap();
-        assert_eq!(fs::read(win_out.join("ffmpeg.exe")).unwrap(), b"fake-ffmpeg");
-        assert_eq!(fs::read(win_out.join("ffprobe.exe")).unwrap(), b"fake-ffprobe");
+        assert_eq!(
+            fs::read(win_out.join("ffmpeg.exe")).unwrap(),
+            b"fake-ffmpeg"
+        );
+        assert_eq!(
+            fs::read(win_out.join("ffprobe.exe")).unwrap(),
+            b"fake-ffprobe"
+        );
         assert!(!win_out.join("README.txt").exists());
 
         // Test macOS single-binary zip
@@ -557,7 +562,11 @@ mod tests {
                 b.append_data(&mut header, path, data).unwrap();
             };
 
-            append_bytes(&mut builder, "ffmpeg-master/bin/ffmpeg", b"linux-ffmpeg-bin");
+            append_bytes(
+                &mut builder,
+                "ffmpeg-master/bin/ffmpeg",
+                b"linux-ffmpeg-bin",
+            );
             append_bytes(
                 &mut builder,
                 "ffmpeg-master/bin/ffprobe",
@@ -573,7 +582,10 @@ mod tests {
         fs::create_dir_all(&out_dir).unwrap();
         extract_btbn_tar_xz(&archive_path, &out_dir).unwrap();
 
-        assert_eq!(fs::read(out_dir.join("ffmpeg")).unwrap(), b"linux-ffmpeg-bin");
+        assert_eq!(
+            fs::read(out_dir.join("ffmpeg")).unwrap(),
+            b"linux-ffmpeg-bin"
+        );
         assert_eq!(
             fs::read(out_dir.join("ffprobe")).unwrap(),
             b"linux-ffprobe-bin"

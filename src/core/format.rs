@@ -87,10 +87,7 @@ pub const RES_MAP_LABELS: &[(u32, &str)] = &[
 
 pub fn detect_platform(url: &str) -> Option<Platform> {
     let trimmed = url.trim();
-    if trimmed.is_empty()
-        || trimmed.starts_with('-')
-        || trimmed.chars().any(char::is_whitespace)
-    {
+    if trimmed.is_empty() || trimmed.starts_with('-') || trimmed.chars().any(char::is_whitespace) {
         return None;
     }
     if RE_YOUTUBE.is_match(trimmed) {
