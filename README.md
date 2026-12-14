@@ -2,15 +2,15 @@
 
 # ⚡ FetchDrop
 
-**Universal desktop media downloader & MP3 extractor for Windows.**
+**Universal cross-platform desktop media downloader & MP3 extractor — built in 100% Pure Rust.**
 
-[![Python](https://img.shields.io/badge/Python-3.12%2B-blue.svg)](https://www.python.org/)
-[![UI: CustomTkinter](https://img.shields.io/badge/UI-CustomTkinter-green.svg)](https://github.com/TomSchimansky/CustomTkinter)
-[![Engine: yt-dlp + FFmpeg](https://img.shields.io/badge/Engine-yt--dlp%20%2B%20FFmpeg-red.svg)](https://github.com/yt-dlp/yt-dlp)
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-lightgrey.svg)](https://www.microsoft.com/windows)
+[![Rust](https://img.shields.io/badge/Rust-2024%20Edition-orange.svg)](https://www.rust-lang.org/)
+[![UI: iced](https://img.shields.io/badge/UI-iced%200.14%20(GPU)-red.svg)](https://iced.rs/)
+[![Engine: yt-dlp + FFmpeg](https://img.shields.io/badge/Engine-yt--dlp%20%2B%20FFmpeg-crimson.svg)](https://github.com/yt-dlp/yt-dlp)
+[![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux%20%7C%20macOS-blue.svg)](#cross-platform-releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-white.svg)](LICENSE)
 
-*Built with Python, CustomTkinter, and a decoupled `yt-dlp` + `FFmpeg` engine — compiled to a single lightweight Windows executable with Nuitka.*
+*Native GPU-accelerated desktop app with zero WebView, zero Python runtime, and an auto-managed cross-platform `yt-dlp` + `FFmpeg` engine.*
 
 </div>
 
@@ -19,24 +19,29 @@
 ## Preview
 
 <p align="center">
-  <img src="preview.PNG" alt="FetchDrop dark mode desktop GUI preview" width="100%" />
+  <img src="preview.PNG" alt="FetchDrop v2.0 Rust desktop GUI preview" width="75%" />
 </p>
 
-> Clean dark-mode desktop interface with smooth eased animations, real-time progress tracking, and instant media analysis.
+> Obsidian dark-mode interface rendered with `iced` (WGPU + Tiny-Skia fallback), crisp SVG vector icons, Fira Sans typography, live thumbnail preview, and smooth 60fps progress transitions.
 
 ---
 
 ## Features
 
-- **Decoupled Auto-Managed Engine**: Keeps the `.exe` lightweight by automatically downloading `yt-dlp.exe` and `FFmpeg` into `~/.fetchdrop_engine` on first run, with a one-click engine updater in the sidebar.
-- **Multi-Platform Media Support**: Download videos, shorts, reels, playlists, and music from **YouTube**, **TikTok**, **Instagram**, and **X / Twitter**.
-- **Smart Resolution Picker**: Anti-storyboard filter detects real available streams (up to 4K 2160p) and lets you choose output container (`Original`, `MP4`, or `MKV`).
-- **MP3 Audio Extractor**: Converts media to clean CBR MP3 (`320 kbps`, `192 kbps`, or `128 kbps`) with embedded metadata and cover art.
-- **Responsive Threaded UI & Smooth Animations**: Non-blocking multi-threaded downloads with eased sidebar color sweeps, animated progress bar, and fade-in media info cards.
-- **Auto Clipboard Detection**: Automatically checks for supported URLs when the window gains focus and starts analyzing media without manual pasting.
-- **Native Windows Toast Notifications**: Sends PowerShell WinRT desktop notifications when downloads finish (Base64-encoded for special-character safety).
-- **Persistent Config & Download Counter**: Remembers output folder, last quality, container, sidebar mode, and lifetime download count across sessions via atomic config saves.
-- **Single-Instance Lock & Clean Error Recovery**: Enforces single-instance execution via `msvcrt` file lock, gracefully terminates cancelled jobs (`taskkill`), cleans up `.part`/`.ytdl`/`.temp`/`.fNNN.*` leftovers with retry backoff, and writes rotating logs (`256 KB`, 2 backups).
+- **100% Pure Rust & Multi-OS Native**: Runs natively on **Windows** (`x86_64` / `aarch64`), **Linux** (`x86_64` / `aarch64`, X11 & Wayland), and **macOS** (Apple Silicon & Intel Universal `.app`).
+- **Auto-Managed Multi-OS Engine**: Automatically detects your OS and CPU architecture on first launch, downloads the official `yt-dlp` binary into `~/.fetchdrop_engine`, reuses system `FFmpeg`/`FFprobe` if installed on `PATH` (or downloads static builds automatically), and provides a one-click **Perbarui Mesin** updater.
+- **Multi-Platform Media Support**: Download videos, shorts, reels, playlists, and audio from **YouTube**, **TikTok**, **Instagram**, and **X / Twitter**.
+- **Rich Media Preview Card**: Displays fetched 16:9 video thumbnails with duration badge, platform pill, uploader info, estimated size, resolution, and video/audio codecs (or audio sample rate in MP3 mode).
+- **Smart Resolution & Container Picker**: Anti-storyboard stream filter detects real available streams up to **4K (2160p)** with container choices (`Format Asli`, `MP4`, `MKV`).
+- **MP3 Audio Extractor**: Extracts clean CBR MP3 (`320 kbps`, `192 kbps`, `128 kbps`) with embedded cover art and metadata.
+- **Live Streaming Progress (Speed & ETA)**: Powered by async `tokio` subprocess streaming with smooth frame-eased progress bars, transferred/total size, transfer speed, and ETA.
+- **Auto Clipboard Detection & Shortcuts**: Detects supported media URLs on window focus (with deduplication) plus global `Ctrl+V` / `Cmd+V` paste-and-analyze.
+- **Native OS Integrations**:
+  - Cross-platform desktop notifications (`notify-rust` — WinRT Toast on Windows, freedesktop D-Bus on Linux, Notification Center on macOS).
+  - Native folder picker (`rfd`) & native file manager reveal (`open`).
+  - Cross-platform single-instance OS file lock (`std::fs::File::try_lock`).
+  - Graceful process-tree cancellation (`taskkill /F /T` on Windows, process-group `SIGTERM`/`SIGKILL` on Unix) with retry-backoff partial file cleanup (`.part`, `.ytdl`, `.temp`, `.fNNN.*`).
+  - Atomic JSON config persistence (100% compatible with v1 `~/.fetchdrop_engine/.fetchdrop_config.json`) & rotating logs (`256 KB`, 2 backups).
 
 ---
 
@@ -51,75 +56,44 @@
 
 ---
 
-## Prerequisites (Building from Source)
+## Building from Source
 
-- **Windows 10 / 11**
-- **Python 3.12+** (uses PEP 695 `type` alias syntax)
-- **C compiler** (MinGW-w64 or MSVC — Nuitka can download MinGW-w64 automatically on first build)
-- **Internet connection** (for first-run `yt-dlp` + `FFmpeg` engine setup)
+### Prerequisites
+
+- **Rust toolchain** (`1.92+` / 2024 edition) via [rustup](https://rustup.rs/)
+- **Linux only** — system dev headers for windowing/fonts:
+  - **Arch Linux**: `sudo pacman -S pkgconf libxkbcommon wayland libx11 libxcursor libxi libxrandr fontconfig`
+  - **Ubuntu / Debian**: `sudo apt install pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev libfontconfig1-dev`
+- **Windows & macOS**: No extra system packages required (TLS uses pure-Rust `rustls`; ZIP & XZ extraction are pure Rust).
+
+### Run & Build
+
+```bash
+# Run in development mode
+cargo run
+
+# Run tests & strict lints
+cargo clippy --all-targets -- -D warnings
+cargo test --all-targets
+
+# Build optimized release binary (LTO + stripped symbols)
+cargo build --release
+```
+
+The compiled executable is generated at:
+- **Linux / macOS**: `target/release/fetchdrop`
+- **Windows**: `target/release/fetchdrop.exe` (with embedded icon, version metadata, and console window hidden automatically)
 
 ---
 
-## Installation & Build
+## Cross-Platform Releases
 
-### 1. Clone the repository
-```bash
-git clone https://github.com/ferdymf/FetchDrop.git
-cd FetchDrop
-```
-
-### 2. Create a virtual environment & install dependencies
-```bash
-python -m venv env
-env\Scripts\activate
-pip install -r requirements.txt
-```
-
-### 3. Run from source
-```bash
-python fetchdrop.py
-```
-
-### 4. Compile standalone `.exe` with Nuitka
-```bash
-python -m nuitka --clean-cache=all --standalone --onefile \
-  --windows-console-mode=disable \
-  --windows-icon-from-ico=icon.ico \
-  --include-data-files=icon.ico=icon.ico \
-  --enable-plugin=tk-inter \
-  --include-package-data=customtkinter \
-  --company-name="FetchDrop" \
-  --product-name="FetchDrop" \
-  --product-version="1.0.0.0" \
-  --file-description="FetchDrop - Social Media Downloader" \
-  --copyright="FetchDrop" \
-  --output-filename=FetchDrop.exe \
-  --assume-yes-for-downloads fetchdrop.py
-```
-
-The single-line build command is also saved in [`Build Command.txt`](Build%20Command.txt). Output is generated as `FetchDrop.exe` in the project directory.
-
-<details>
-<summary>Nuitka build flags & dependencies explained</summary>
-
-- `Pillow` & `darkdetect` — runtime dependencies required by `customtkinter`.
-- `zstandard` — enables Nuitka `--onefile` compression.
-- `ordered-set` — speeds up Nuitka compilation significantly.
-- `--windows-console-mode=disable` — hides the background console window.
-- `--include-data-files=icon.ico=icon.ico` & `--include-package-data=customtkinter` — bundles the window icon and CustomTkinter theme assets inside the onefile binary.
-- `--company-name` / `--product-name` / `--product-version` — populates Windows executable file properties metadata.
-
-</details>
-
----
-
-## Usage
-
-1. Launch `FetchDrop.exe` (first run automatically sets up `yt-dlp` and `FFmpeg` in `~/.fetchdrop_engine`).
-2. Select **Video Downloader** or **Audio MP3 Extractor** in the left sidebar.
-3. Paste a supported media URL (or simply copy it in your browser and focus the FetchDrop window for automatic detection).
-4. Pick your desired resolution + container (Video mode) or bitrate (Audio mode).
-5. Click **Download** — completed files are saved to your configured folder (default: `~/Downloads`) and trigger a Windows toast notification.
+This repository includes GitHub Actions workflows:
+- [`.github/workflows/ci.yml`](.github/workflows/ci.yml) — runs `cargo clippy` and `cargo test` on **Ubuntu**, **Windows**, and **macOS** on every push/PR.
+- [`.github/workflows/release.yml`](.github/workflows/release.yml) — builds and publishes release packages when pushing a `v*` tag (or via manual `workflow_dispatch`):
+  - `FetchDrop-windows-x86_64.zip` (`FetchDrop.exe`)
+  - `FetchDrop-linux-x86_64.tar.gz` & `FetchDrop-linux-aarch64.tar.gz` (binary + `.desktop` + icon)
+  - `FetchDrop-macos-universal.dmg` (Universal Apple Silicon + Intel `FetchDrop.app` with `.icns`)
 
 ---
 
@@ -127,23 +101,40 @@ The single-line build command is also saved in [`Build Command.txt`](Build%20Com
 
 ```text
 FetchDrop/
-├── fetchdrop.py        # Main application source code (UI, engine manager, downloader)
-├── icon.ico            # Application & executable icon
-├── requirements.txt    # Pinned Python & Nuitka dependencies
-├── Build Command.txt   # Saved Nuitka onefile compilation command
-├── preview.PNG         # Desktop GUI screenshot
-├── LICENSE             # MIT License
-└── README.md           # Documentation
+├── Cargo.toml                  # Rust package manifest & release profile
+├── build.rs                    # Windows icon & executable metadata embedding
+├── assets/
+│   ├── icon.ico                # Windows application icon
+│   ├── icon.png                # Cross-platform window & notification icon
+│   └── icons/                  # Embedded SVG vector icons
+├── src/
+│   ├── main.rs                 # Entry point, single-instance lock, iced bootstrap
+│   ├── core/
+│   │   ├── config.rs           # Atomic JSON config load/save & folder formatting
+│   │   ├── format.rs           # Platform URL regexes, quality/codec/size helpers
+│   │   ├── progress.rs         # yt-dlp stdout progress, speed & ETA parser
+│   │   └── cleanup.rs          # Partial download cleanup with retry backoff
+│   ├── engine/
+│   │   ├── paths.rs            # Multi-OS engine paths & verified download URLs
+│   │   ├── installer.rs        # Async streaming yt-dlp + FFmpeg installer (zip/tar.xz)
+│   │   ├── metadata.rs         # Async yt-dlp -J metadata + thumbnail decoder
+│   │   └── downloader.rs       # Async streaming download runner & engine updater
+│   ├── platform/
+│   │   ├── lock.rs             # Cross-platform OS file lock & warning dialog
+│   │   ├── notify.rs           # Native desktop notifications (Win/Linux/macOS)
+│   │   ├── clipboard.rs        # Cross-platform clipboard reader
+│   │   ├── process.rs          # Hidden console & process-tree termination
+│   │   └── logging.rs          # Rotating file logger (~/.fetchdrop_engine/fetchdrop.log)
+│   └── ui/
+│       ├── app.rs              # Application state, Message, update(), subscription()
+│       ├── theme.rs            # Obsidian + Crimson palette & custom widget styles
+│       ├── icons.rs            # Embedded SVG icon renderer
+│       ├── splash.rs           # First-run engine installer splash overlay
+│       └── views.rs            # Sidebar, URL bar, thumbnail card, footer & modals
+├── .github/workflows/          # Multi-OS CI & Release pipelines
+├── preview.PNG                 # Desktop GUI preview screenshot
+└── LICENSE                     # MIT License
 ```
-
----
-
-## Troubleshooting & FAQ
-
-- **Do I need to install `yt-dlp` or `FFmpeg` manually?** No — FetchDrop downloads both automatically to `~/.fetchdrop_engine` on first launch.
-- **Downloads fail on newer videos?** Click **Update Engine** in the sidebar to pull the latest `yt-dlp` release.
-- **Windows Defender flags the compiled `.exe`?** Nuitka compiles Python to native C and reduces false positives compared to PyInstaller, though unsigned binaries may still trigger Defender; add an exclusion or run directly via `python fetchdrop.py`.
-- **Why Python 3.12+?** The codebase uses Python 3.12 `type` alias statements (`type JsonDict = dict[str, Any]`).
 
 ---
 
