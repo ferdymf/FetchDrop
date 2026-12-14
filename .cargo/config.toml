@@ -1,0 +1,4 @@
+# Statically link the MSVC C Runtime on Windows so FetchDrop.exe runs
+# out-of-the-box on clean Windows machines without VC++ Redistributable.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

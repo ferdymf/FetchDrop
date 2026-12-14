@@ -7,7 +7,7 @@
 [![Rust](https://img.shields.io/badge/Rust-2024%20Edition-orange.svg)](https://www.rust-lang.org/)
 [![UI: iced](https://img.shields.io/badge/UI-iced%200.14%20(GPU)-red.svg)](https://iced.rs/)
 [![Engine: yt-dlp + FFmpeg](https://img.shields.io/badge/Engine-yt--dlp%20%2B%20FFmpeg-crimson.svg)](https://github.com/yt-dlp/yt-dlp)
-[![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux%20%7C%20macOS-blue.svg)](#cross-platform-releases)
+[![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux%20%7C%20macOS-blue.svg)](#portable-releases-no-installer-needed)
 [![License: MIT](https://img.shields.io/badge/License-MIT-white.svg)](LICENSE)
 
 *Native GPU-accelerated desktop app with zero WebView, zero Python runtime, and an auto-managed cross-platform `yt-dlp` + `FFmpeg` engine.*
@@ -86,14 +86,19 @@ The compiled executable is generated at:
 
 ---
 
-## Cross-Platform Releases
+## Portable Releases (No Installer Needed)
+
+Download the latest portable build from the [GitHub Releases](https://github.com/ferdymf/FetchDrop/releases/latest) page:
+
+| Platform | File | How to Run |
+|---|---|---|
+| **Windows (x86_64)** | `FetchDrop-windows-x86_64.exe` | Double-click directly (statically linked CRT — no VC++ Redistributable or extraction required). |
+| **Linux (x86_64 / aarch64)** | `FetchDrop-linux-x86_64.AppImage` / `FetchDrop-linux-aarch64.AppImage` | Mark executable (`chmod +x FetchDrop-linux-*.AppImage`) and run directly (built on Ubuntu 22.04 for broad distro compatibility). |
+| **macOS (Universal)** | `FetchDrop-macos-universal.dmg` | Open the `.dmg` and drag `FetchDrop.app` anywhere (or into `/Applications`). Works natively on both Apple Silicon and Intel. |
 
 This repository includes GitHub Actions workflows:
 - [`.github/workflows/ci.yml`](.github/workflows/ci.yml) — runs `cargo clippy` and `cargo test` on **Ubuntu**, **Windows**, and **macOS** on every push/PR.
-- [`.github/workflows/release.yml`](.github/workflows/release.yml) — builds and publishes release packages when pushing a `v*` tag (or via manual `workflow_dispatch`):
-  - `FetchDrop-windows-x86_64.zip` (`FetchDrop.exe`)
-  - `FetchDrop-linux-x86_64.tar.gz` & `FetchDrop-linux-aarch64.tar.gz` (binary + `.desktop` + icon)
-  - `FetchDrop-macos-universal.dmg` (Universal Apple Silicon + Intel `FetchDrop.app` with `.icns`)
+- [`.github/workflows/release.yml`](.github/workflows/release.yml) — builds and publishes portable single-file release artifacts when pushing a `v*` tag (or via manual `workflow_dispatch`).
 
 ---
 

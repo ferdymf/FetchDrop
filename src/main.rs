@@ -45,6 +45,11 @@ fn main() -> iced::Result {
             resizable: true,
             exit_on_close_request: false,
             icon,
+            #[cfg(target_os = "linux")]
+            platform_specific: window::settings::PlatformSpecific {
+                application_id: "fetchdrop".to_string(),
+                ..window::settings::PlatformSpecific::default()
+            },
             ..window::Settings::default()
         })
         .run()

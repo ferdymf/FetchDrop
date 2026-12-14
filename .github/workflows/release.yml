@@ -1,4 +1,4 @@
-name: Release Multi-OS Binaries
+name: Release Portable Multi-OS Binaries
 
 on:
   push:
@@ -14,44 +14,57 @@ env:
 
 jobs:
   build-windows:
-    name: Build Windows (x86_64)
+    name: Build Windows Portable (.exe)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
       - uses: Swatinem/rust-cache@v2
 
-      - name: Build release binary
-        run: cargo build --release --locked
+      - name: Build portable Windows executable (static CRT)
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc
 
-      - name: Package Windows ZIP
+      - name: Prepare FetchDrop-windows-x86_64.exe
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path dist/FetchDrop | Out-Null
-          Copy-Item target/release/fetchdrop.exe dist/FetchDrop/FetchDrop.exe
-          Copy-Item LICENSE, README.md dist/FetchDrop/
-          Compress-Archive -Path dist/FetchDrop/* -DestinationPath FetchDrop-windows-x86_64.zip -Force
+          Copy-Item target/x86_64-pc-windows-msvc/release/fetchdrop.exe FetchDrop-windows-x86_64.exe -Force
+          Get-Item FetchDrop-windows-x86_64.exe | Select-Object Name, Length
+
+          $dumpbin = Get-ChildItem "C:\Program Files\Microsoft Visual Studio" -Recurse -Filter dumpbin.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match "Hostx64\\x64\\dumpbin\.exe$" } |
+            Select-Object -First 1
+          if ($dumpbin) {
+            $deps = & $dumpbin.FullName /DEPENDENTS FetchDrop-windows-x86_64.exe
+            $deps | Write-Output
+            if ($deps -match "VCRUNTIME140") {
+              throw "Expected static CRT build, but executable still depends on VCRUNTIME140.dll"
+            }
+          }
 
       - uses: actions/upload-artifact@v4
         with:
           name: FetchDrop-windows-x86_64
-          path: FetchDrop-windows-x86_64.zip
+          path: FetchDrop-windows-x86_64.exe
 
   build-linux:
-    name: Build Linux (${{ matrix.arch }})
+    name: Build Linux Portable AppImage (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - arch: x86_64
-            runner: ubuntu-24.04
+            runner: ubuntu-22.04
           - arch: aarch64
-            runner: ubuntu-24.04-arm
+            runner: ubuntu-22.04-arm
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Linux system libraries
+      - name: Install Linux build & AppImage tools
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -62,21 +75,35 @@ jobs:
             libxcursor-dev \
             libxi-dev \
             libxrandr-dev \
-            libfontconfig1-dev
+            libfontconfig1-dev \
+            desktop-file-utils \
+            file
 
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
       - name: Build release binary
-        run: cargo build --release --locked
-
-      - name: Package Linux tarball
         run: |
-          mkdir -p dist/fetchdrop
-          cp target/release/fetchdrop dist/fetchdrop/fetchdrop
-          cp assets/icon.png dist/fetchdrop/fetchdrop.png
-          cp LICENSE README.md dist/fetchdrop/
-          cat > dist/fetchdrop/fetchdrop.desktop << 'EOF'
+          cargo build --release --locked
+          ldd target/release/fetchdrop
+
+      - name: Package portable Linux AppImage
+        run: |
+          set -euo pipefail
+          ARCH="${{ matrix.arch }}"
+          APPDIR="dist/FetchDrop.AppDir"
+          rm -rf "$APPDIR"
+          mkdir -p \
+            "$APPDIR/usr/bin" \
+            "$APPDIR/usr/share/applications" \
+            "$APPDIR/usr/share/icons/hicolor/64x64/apps"
+
+          install -m 755 target/release/fetchdrop "$APPDIR/usr/bin/fetchdrop"
+          install -m 644 assets/icon.png "$APPDIR/fetchdrop.png"
+          install -m 644 assets/icon.png "$APPDIR/usr/share/icons/hicolor/64x64/apps/fetchdrop.png"
+          ln -sf fetchdrop.png "$APPDIR/.DirIcon"
+
+          cat > "$APPDIR/fetchdrop.desktop" << 'EOF'
           [Desktop Entry]
           Name=FetchDrop
           Comment=Universal Social Media Downloader & MP3 Extractor
@@ -84,17 +111,38 @@ jobs:
           Icon=fetchdrop
           Terminal=false
           Type=Application
-          Categories=Network;AudioVideo;
+          Categories=AudioVideo;Audio;Video;
+          StartupWMClass=fetchdrop
           EOF
-          tar -C dist -czf "FetchDrop-linux-${{ matrix.arch }}.tar.gz" fetchdrop
+          cp "$APPDIR/fetchdrop.desktop" "$APPDIR/usr/share/applications/fetchdrop.desktop"
+          desktop-file-validate "$APPDIR/fetchdrop.desktop"
+
+          cat > "$APPDIR/AppRun" << 'EOF'
+          #!/bin/sh
+          HERE="$(dirname "$(readlink -f "$0")")"
+          exec "$HERE/usr/bin/fetchdrop" "$@"
+          EOF
+          chmod +x "$APPDIR/AppRun"
+
+          curl -fsSL --retry 3 \
+            -o appimagetool.AppImage \
+            "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${ARCH}.AppImage"
+          chmod +x appimagetool.AppImage
+
+          OUTPUT="FetchDrop-linux-${ARCH}.AppImage"
+          APPIMAGE_EXTRACT_AND_RUN=1 ARCH="$ARCH" \
+            ./appimagetool.AppImage --no-appstream "$APPDIR" "$OUTPUT"
+          chmod +x "$OUTPUT"
+          file "$OUTPUT"
+          ls -lh "$OUTPUT"
 
       - uses: actions/upload-artifact@v4
         with:
           name: FetchDrop-linux-${{ matrix.arch }}
-          path: FetchDrop-linux-${{ matrix.arch }}.tar.gz
+          path: FetchDrop-linux-${{ matrix.arch }}.AppImage
 
   build-macos:
-    name: Build macOS (Universal arm64 + x86_64)
+    name: Build macOS Portable Universal (.dmg)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -112,7 +160,10 @@ jobs:
 
       - name: Assemble Universal FetchDrop.app & DMG
         run: |
+          set -euo pipefail
+          VERSION="$(awk -F '"' '/^version =/{print $2; exit}' Cargo.toml)"
           APP_DIR="dist/FetchDrop.app"
+          rm -rf "$APP_DIR"
           mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 
           lipo -create \
@@ -123,6 +174,7 @@ jobs:
 
           # Generate macOS .icns from assets/icon.png (valid Apple iconset sizes)
           ICONSET="dist/AppIcon.iconset"
+          rm -rf "$ICONSET"
           mkdir -p "$ICONSET"
           for size in 16 32 128 256 512; do
             sips -z $size $size assets/icon.png --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
@@ -132,7 +184,7 @@ jobs:
           iconutil -c icns "$ICONSET" -o "$APP_DIR/Contents/Resources/AppIcon.icns"
           rm -rf "$ICONSET"
 
-          cat > "$APP_DIR/Contents/Info.plist" << 'EOF'
+          cat > "$APP_DIR/Contents/Info.plist" << EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
@@ -144,9 +196,9 @@ jobs:
             <key>CFBundleIdentifier</key>
             <string>com.ferdymf.fetchdrop</string>
             <key>CFBundleVersion</key>
-            <string>2.0.0</string>
+            <string>${VERSION}</string>
             <key>CFBundleShortVersionString</key>
-            <string>2.0.0</string>
+            <string>${VERSION}</string>
             <key>CFBundleExecutable</key>
             <string>fetchdrop</string>
             <key>CFBundleIconFile</key>
@@ -159,12 +211,17 @@ jobs:
           </plist>
           EOF
 
+          # Ad-hoc sign universal bundle so Apple Silicon accepts the merged binary cleanly
+          codesign --force --deep --sign - "$APP_DIR"
+          codesign --verify --deep --strict --verbose=2 "$APP_DIR"
+
           DMG_STAGE="dist/dmg"
           rm -rf "$DMG_STAGE"
           mkdir -p "$DMG_STAGE"
           cp -R "$APP_DIR" "$DMG_STAGE/FetchDrop.app"
           ln -s /Applications "$DMG_STAGE/Applications"
           hdiutil create -volname "FetchDrop" -srcfolder "$DMG_STAGE" -ov -format UDZO FetchDrop-macos-universal.dmg
+          ls -lh FetchDrop-macos-universal.dmg
 
       - uses: actions/upload-artifact@v4
         with:
