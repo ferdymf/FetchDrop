@@ -87,13 +87,13 @@ pub fn input_bar_style(has_text: bool) -> impl Fn(&Theme) -> container::Style {
     }
 }
 
-pub fn brand_icon_box(_theme: &Theme) -> container::Style {
-    container::Style {
-        background: Some(Background::Color(ACCENT)),
+pub fn brand_logo_frame(radius: f32) -> impl Fn(&Theme) -> container::Style {
+    move |_theme| container::Style {
+        background: Some(Background::Color(BG_BASE)),
         border: Border {
             color: Color::from_rgba(1.0, 1.0, 1.0, 0.10),
             width: 1.0,
-            radius: 8.0.into(),
+            radius: radius.into(),
         },
         ..Default::default()
     }

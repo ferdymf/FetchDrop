@@ -1,8 +1,8 @@
-use iced::widget::{button, column, container, progress_bar, row, space, text};
-use iced::{Alignment, Element, Font, Length, font};
+use iced::widget::{button, column, container, image, progress_bar, row, space, text};
+use iced::{Alignment, ContentFit, Element, Font, Length, font};
 
 use crate::ui::app::Message;
-use crate::ui::icons::{IconKind, icon};
+use crate::ui::icons::{IconKind, app_logo_handle, icon};
 use crate::ui::theme;
 
 pub fn view_splash<'a>(
@@ -13,9 +13,24 @@ pub fn view_splash<'a>(
     let pct_text = format!("{}%", (progress.clamp(0.0, 1.0) * 100.0).round() as u32);
     let is_error = error.is_some();
 
-    let brand_badge = container(icon(IconKind::Bolt, 22.0, theme::TEXT_MAIN))
-        .padding(11)
-        .style(theme::brand_icon_box);
+    let brand_badge: Element<'a, Message> = if let Some(handle) = app_logo_handle() {
+        container(
+            image(handle)
+                .width(Length::Fixed(48.0))
+                .height(Length::Fixed(48.0))
+                .content_fit(ContentFit::Cover),
+        )
+        .width(Length::Fixed(48.0))
+        .height(Length::Fixed(48.0))
+        .clip(true)
+        .style(theme::brand_logo_frame(11.0))
+        .into()
+    } else {
+        container(icon(IconKind::Bolt, 22.0, theme::ACCENT))
+            .padding(11)
+            .style(theme::brand_logo_frame(11.0))
+            .into()
+    };
 
     let title_block = column![
         brand_badge,

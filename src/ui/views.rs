@@ -7,7 +7,7 @@ use iced::{Alignment, Color, ContentFit, Element, Font, Length, font};
 use crate::core::config::DownloadMode;
 use crate::core::format::{AUDIO_QUALITY_OPTIONS, CONTAINER_OPTIONS};
 use crate::ui::app::{FetchDropApp, Message, StatusTone};
-use crate::ui::icons::{IconKind, icon};
+use crate::ui::icons::{IconKind, app_logo_handle, icon};
 use crate::ui::theme;
 
 fn font_bold() -> Font {
@@ -40,9 +40,24 @@ pub fn view_main<'a>(app: &'a FetchDropApp) -> Element<'a, Message> {
 }
 
 fn view_sidebar<'a>(app: &'a FetchDropApp) -> Element<'a, Message> {
-    let brand_icon = container(icon(IconKind::Bolt, 16.0, theme::TEXT_MAIN))
-        .padding(7)
-        .style(theme::brand_icon_box);
+    let brand_icon: Element<'a, Message> = if let Some(handle) = app_logo_handle() {
+        container(
+            image(handle)
+                .width(Length::Fixed(30.0))
+                .height(Length::Fixed(30.0))
+                .content_fit(ContentFit::Cover),
+        )
+        .width(Length::Fixed(30.0))
+        .height(Length::Fixed(30.0))
+        .clip(true)
+        .style(theme::brand_logo_frame(7.0))
+        .into()
+    } else {
+        container(icon(IconKind::Bolt, 16.0, theme::ACCENT))
+            .padding(7)
+            .style(theme::brand_logo_frame(7.0))
+            .into()
+    };
 
     let brand_header = row![
         brand_icon,

@@ -1,7 +1,20 @@
-use iced::widget::svg;
+use iced::widget::{image, svg};
 use iced::{Color, Length};
+use std::sync::LazyLock;
 
 pub const ICON_PNG_BYTES: &[u8] = include_bytes!("../../assets/icon.png");
+
+static APP_LOGO_HANDLE: LazyLock<Option<image::Handle>> = LazyLock::new(|| {
+    let img =
+        ::image::load_from_memory_with_format(ICON_PNG_BYTES, ::image::ImageFormat::Png).ok()?;
+    let rgba = img.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    Some(image::Handle::from_rgba(w, h, rgba.into_raw()))
+});
+
+pub fn app_logo_handle() -> Option<image::Handle> {
+    APP_LOGO_HANDLE.clone()
+}
 
 const SVG_BOLT: &[u8] = include_bytes!("../../assets/icons/bolt.svg");
 const SVG_VIDEO: &[u8] = include_bytes!("../../assets/icons/video.svg");
@@ -59,4 +72,14 @@ pub fn icon<'a>(kind: IconKind, size: f32, color: Color) -> svg::Svg<'a> {
         .width(Length::Fixed(size))
         .height(Length::Fixed(size))
         .style(move |_theme, _status| svg::Style { color: Some(color) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn embedded_app_logo_decodes() {
+        assert!(app_logo_handle().is_some());
+    }
 }

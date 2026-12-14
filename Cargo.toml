@@ -1,6 +1,6 @@
 [package]
 name = "fetchdrop"
-version = "2.0.2"
+version = "2.0.3"
 edition = "2024"
 rust-version = "1.92"
 description = "Universal cross-platform desktop media downloader & MP3 extractor built in pure Rust"
