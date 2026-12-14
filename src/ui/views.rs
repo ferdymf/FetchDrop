@@ -360,28 +360,31 @@ fn view_media_card<'a>(app: &'a FetchDropApp) -> Element<'a, Message> {
 
         let meta_line = match app.mode {
             DownloadMode::Video => {
+                let variant =
+                    info.video_variant(&app.selected_video_quality, &app.selected_container);
                 let mut parts = Vec::with_capacity(4);
                 if info.upload_date != "Tidak diketahui" {
                     parts.push(info.upload_date.clone());
                 }
-                if info.size_display != "N/A" {
-                    parts.push(info.size_display.clone());
+                if variant.size_display != "N/A" {
+                    parts.push(variant.size_display.clone());
                 }
-                if info.resolution != "Tidak diketahui" && !info.resolution.is_empty() {
-                    parts.push(info.resolution.clone());
+                if variant.resolution != "Tidak diketahui" && !variant.resolution.is_empty() {
+                    parts.push(variant.resolution.clone());
                 }
-                if info.vcodec != "N/A" || info.acodec != "N/A" {
-                    parts.push(format!("{} / {}", info.vcodec, info.acodec));
+                if variant.vcodec != "N/A" || variant.acodec != "N/A" {
+                    parts.push(format!("{} / {}", variant.vcodec, variant.acodec));
                 }
                 parts.join("  •  ")
             }
             DownloadMode::Audio => {
+                let audio_size = info.audio_size_display(&app.selected_audio_quality);
                 let mut parts = Vec::with_capacity(4);
                 if info.upload_date != "Tidak diketahui" {
                     parts.push(info.upload_date.clone());
                 }
-                if info.size_display != "N/A" {
-                    parts.push(info.size_display.clone());
+                if audio_size != "N/A" {
+                    parts.push(audio_size);
                 }
                 if info.asr != "Tidak diketahui" {
                     parts.push(format!("{} Hz", info.asr));
@@ -555,7 +558,21 @@ fn view_status_zone<'a>(app: &'a FetchDropApp) -> Element<'a, Message> {
     let pct_int = (app.display_progress.clamp(0.0, 1.0) * 100.0).round() as u32;
     let show_bar =
         app.is_downloading || app.is_fetching_info || app.is_updating_engine || pct_int > 0;
-    if show_bar {
+    let show_open_file = !app.is_downloading
+        && !app.is_fetching_info
+        && !app.is_updating_engine
+        && !app.is_exiting
+        && app.status_tone == StatusTone::Success
+        && app.last_output_path.is_some();
+
+    if show_open_file {
+        status_row = status_row.push(
+            button(text("Buka File").size(11).font(font_semibold()))
+                .padding([3, 10])
+                .style(theme::secondary_button_style)
+                .on_press(Message::OpenDownloadedFile),
+        );
+    } else if show_bar {
         status_row = status_row.push(
             text(format!("{pct_int}%"))
                 .size(12)

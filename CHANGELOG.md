@@ -4,6 +4,20 @@ All notable changes to `FetchDrop` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.4] - 2026-12-14
+
+### Added
+- **Dynamic File Size Estimates**: Calculates accurate video + audio stream sizes per resolution (`Best` through `360p`) with `filesize` → `filesize_approx` → `bitrate × duration` fallbacks, updates instantly on resolution or container switches, and shows dynamic CBR MP3 size estimates for `320` / `192` / `128 kbps`.
+- **Quick Open File Action**: Tracks the verified final output path after merging or MP3 extraction and shows a stateless **Buka File** button in the completion status row.
+
+### Changed
+- **MP4 Compatibility (`H.264 / AAC`)**: Selecting `Format: MP4` now prioritizes H.264 video and AAC/M4A audio (`vcodec:h264,res,acodec:m4a` for `Best`, `res:<H>,vcodec:h264,acodec:m4a` for explicit heights) with matching live size and codec previews.
+- **Persistent Preview Across Tabs**: Switching between **Video** and **Audio MP3** keeps the loaded media preview, thumbnail, and active metadata fetch intact without re-querying `yt-dlp`.
+- **Monotonic Multi-Stream Progress**: Maps 2-stream DASH downloads cleanly (`0% → 80%` video, `80% → 95%` audio, `96%` merge) so the progress bar never resets to `0%` mid-download.
+
+### Fixed
+- Separated `[ThumbnailsConvertor]` into an early `5%` thumbnail-preparation stage so Audio MP3 progress no longer jumps to `97%` before the audio download starts.
+
 ## [2.0.3] - 2026-12-14
 
 ### Added

@@ -113,7 +113,25 @@ pub fn is_pure_playlist_url(url: &str) -> bool {
 
 pub const VIDEO_FORMAT_SELECTOR: &str = "bv*+ba/b/bv*";
 
-pub fn video_format_sort(quality: &str) -> Option<&'static str> {
+pub fn video_target_height(quality: &str) -> Option<u32> {
+    RES_MAP_LABELS
+        .iter()
+        .find_map(|&(height, label)| (label == quality).then_some(height))
+}
+
+pub fn video_format_sort(quality: &str, container: &str) -> Option<&'static str> {
+    if container == "MP4" {
+        return Some(match quality {
+            "360p" => "res:360,vcodec:h264,acodec:m4a",
+            "480p" => "res:480,vcodec:h264,acodec:m4a",
+            "720p" => "res:720,vcodec:h264,acodec:m4a",
+            "1080p" => "res:1080,vcodec:h264,acodec:m4a",
+            "2K (1440p)" => "res:1440,vcodec:h264,acodec:m4a",
+            "4K (2160p)" => "res:2160,vcodec:h264,acodec:m4a",
+            _ => "vcodec:h264,res,acodec:m4a",
+        });
+    }
+
     match quality {
         "360p" => Some("res:360"),
         "480p" => Some("res:480"),
@@ -130,6 +148,14 @@ pub fn audio_quality_arg(bitrate: &str) -> &'static str {
         "320 kbps" => "320k",
         "128 kbps" => "128k",
         _ => "192k",
+    }
+}
+
+pub fn audio_bitrate_kbps(bitrate: &str) -> f64 {
+    match bitrate {
+        "320 kbps" => 320.0,
+        "128 kbps" => 128.0,
+        _ => 192.0,
     }
 }
 
@@ -292,8 +318,23 @@ mod tests {
         assert!(!is_pure_playlist_url(
             "https://www.youtube.com/watch?v=VIDEO_7&list=PL12345"
         ));
-        assert_eq!(video_format_sort("1080p"), Some("res:1080"));
-        assert_eq!(video_format_sort("Best"), None);
+        assert_eq!(video_format_sort("1080p", "Format Asli"), Some("res:1080"));
+        assert_eq!(video_format_sort("Best", "Format Asli"), None);
+        assert_eq!(
+            video_format_sort("Best", "MP4"),
+            Some("vcodec:h264,res,acodec:m4a")
+        );
+        assert_eq!(
+            video_format_sort("1080p", "MP4"),
+            Some("res:1080,vcodec:h264,acodec:m4a")
+        );
+        assert_eq!(video_format_sort("720p", "MKV"), Some("res:720"));
+        assert_eq!(video_target_height("4K (2160p)"), Some(2160));
+        assert_eq!(video_target_height("720p"), Some(720));
+        assert_eq!(video_target_height("Best"), None);
+        assert_eq!(audio_bitrate_kbps("320 kbps"), 320.0);
+        assert_eq!(audio_bitrate_kbps("192 kbps"), 192.0);
+        assert_eq!(audio_bitrate_kbps("128 kbps"), 128.0);
     }
 
     #[test]

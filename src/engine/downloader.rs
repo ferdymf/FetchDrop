@@ -15,7 +15,8 @@ use crate::core::format::{
     video_format_sort,
 };
 use crate::core::progress::{
-    ParsedLine, extract_destination_stem, format_download_status, parse_ytdlp_line,
+    ParsedLine, extract_destination_stem, extract_output_path, format_download_status,
+    map_stream_progress, parse_ytdlp_line,
 };
 use crate::engine::paths::{ffmpeg_location, ytdlp_bin};
 use crate::platform::process::{
@@ -36,7 +37,7 @@ pub enum DownloadEvent {
     Started { pid: Option<u32> },
     Progress { ratio: f32, status: String },
     Stage { ratio: f32, status: String },
-    Completed,
+    Completed { output_path: Option<PathBuf> },
     Cancelled,
     Failed(String),
 }
@@ -87,7 +88,7 @@ pub fn download_stream(
                         .folder
                         .join("%(uploader).20s - %(title).40s [%(height)sp].%(ext)s");
                     cmd.args(["-f", VIDEO_FORMAT_SELECTOR]);
-                    if let Some(sort) = video_format_sort(&req.quality) {
+                    if let Some(sort) = video_format_sort(&req.quality, &req.container) {
                         cmd.args(["-S", sort]);
                     }
                     cmd.arg("--windows-filenames").arg("-o").arg(template);
@@ -170,6 +171,9 @@ pub fn download_stream(
             });
 
             let mut last_ratio: f32 = 0.0;
+            let mut total_streams: u8 = 1;
+            let mut current_stream: u8 = 0;
+            let mut last_output_path: Option<PathBuf> = None;
             if let Some(out_stream) = stdout {
                 let mut reader = BufReader::new(out_stream);
                 let mut buf = Vec::with_capacity(256);
@@ -197,8 +201,30 @@ pub fn download_stream(
                                 ctx.track_stem(stem);
                             }
 
+                            if let Some(path) = extract_output_path(&line) {
+                                last_output_path = Some(path);
+                            }
+
                             if let Some(parsed) = parse_ytdlp_line(&line) {
                                 match parsed {
+                                    ParsedLine::FormatPlan { streams } => {
+                                        total_streams = total_streams.max(streams);
+                                    }
+                                    ParsedLine::Destination | ParsedLine::AlreadyDownloaded => {
+                                        current_stream = current_stream.saturating_add(1);
+                                        if current_stream >= 2 {
+                                            total_streams = total_streams.max(2);
+                                        }
+                                    }
+                                    ParsedLine::PreparingThumbnail => {
+                                        last_ratio = last_ratio.max(0.05);
+                                        let _ = output
+                                            .send(DownloadEvent::Stage {
+                                                ratio: last_ratio,
+                                                status: "Menyiapkan sampul...".to_string(),
+                                            })
+                                            .await;
+                                    }
                                     ParsedLine::Progress {
                                         ratio,
                                         downloaded_bytes,
@@ -206,38 +232,51 @@ pub fn download_stream(
                                         speed,
                                         eta,
                                     } => {
-                                        last_ratio = ratio;
+                                        let (mapped, label) = map_stream_progress(
+                                            req.mode,
+                                            current_stream,
+                                            total_streams,
+                                            ratio,
+                                        );
+                                        last_ratio = mapped.max(last_ratio);
                                         let status = format_download_status(
+                                            label,
                                             downloaded_bytes,
                                             total_bytes,
                                             speed.as_deref(),
                                             eta.as_deref(),
                                         );
                                         let _ = output
-                                            .send(DownloadEvent::Progress { ratio, status })
+                                            .send(DownloadEvent::Progress {
+                                                ratio: last_ratio,
+                                                status,
+                                            })
                                             .await;
                                     }
                                     ParsedLine::Merging => {
+                                        last_ratio = last_ratio.max(0.96);
                                         let _ = output
                                             .send(DownloadEvent::Stage {
-                                                ratio: last_ratio.max(0.95),
+                                                ratio: last_ratio,
                                                 status: "Menggabungkan video & audio..."
                                                     .to_string(),
                                             })
                                             .await;
                                     }
                                     ParsedLine::ExtractingAudio => {
+                                        last_ratio = last_ratio.max(0.92);
                                         let _ = output
                                             .send(DownloadEvent::Stage {
-                                                ratio: last_ratio.max(0.95),
+                                                ratio: last_ratio,
                                                 status: "Mengonversi audio ke MP3...".to_string(),
                                             })
                                             .await;
                                     }
                                     ParsedLine::EmbeddingMetadata => {
+                                        last_ratio = last_ratio.max(0.97);
                                         let _ = output
                                             .send(DownloadEvent::Stage {
-                                                ratio: last_ratio.max(0.97),
+                                                ratio: last_ratio,
                                                 status: "Menyematkan metadata & sampul..."
                                                     .to_string(),
                                             })
@@ -286,7 +325,8 @@ pub fn download_stream(
             if let Some(status) = exit_status
                 && status.success()
             {
-                let _ = output.send(DownloadEvent::Completed).await;
+                let output_path = last_output_path.filter(|p| p.is_file());
+                let _ = output.send(DownloadEvent::Completed { output_path }).await;
                 return;
             }
 

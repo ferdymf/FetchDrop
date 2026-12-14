@@ -1,10 +1,18 @@
 use regex::Regex;
+use std::path::PathBuf;
 use std::sync::LazyLock;
 
+use crate::core::config::DownloadMode;
 use crate::core::format::{format_size, parse_ytdlp_size};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ParsedLine {
+    FormatPlan {
+        streams: u8,
+    },
+    Destination,
+    AlreadyDownloaded,
+    PreparingThumbnail,
     Progress {
         ratio: f32,
         downloaded_bytes: Option<f64>,
@@ -40,6 +48,29 @@ pub fn parse_ytdlp_line(raw: &str) -> Option<ParsedLine> {
         return None;
     }
 
+    if line.starts_with("[info]")
+        && let Some((_, formats_part)) = line.split_once("Downloading 1 format(s):")
+    {
+        let count = formats_part
+            .trim()
+            .split('+')
+            .filter(|s| !s.trim().is_empty())
+            .count();
+        if count >= 1 {
+            return Some(ParsedLine::FormatPlan {
+                streams: count.min(u8::MAX as usize) as u8,
+            });
+        }
+    }
+
+    if line.starts_with("[download] Destination:") {
+        return Some(ParsedLine::Destination);
+    }
+
+    if line.starts_with("[download]") && line.ends_with("has already been downloaded") {
+        return Some(ParsedLine::AlreadyDownloaded);
+    }
+
     if let Some(caps) = RE_DOWNLOAD_PCT.captures(line) {
         let pct: f64 = caps.get(1)?.as_str().parse().ok()?;
         let clamped = pct.clamp(0.0, 100.0);
@@ -72,6 +103,10 @@ pub fn parse_ytdlp_line(raw: &str) -> Option<ParsedLine> {
         });
     }
 
+    if line.starts_with("[ThumbnailsConvertor]") {
+        return Some(ParsedLine::PreparingThumbnail);
+    }
+
     if line.starts_with("[Merger]") {
         return Some(ParsedLine::Merging);
     }
@@ -80,14 +115,71 @@ pub fn parse_ytdlp_line(raw: &str) -> Option<ParsedLine> {
         return Some(ParsedLine::ExtractingAudio);
     }
 
-    if line.starts_with("[EmbedThumbnail]")
-        || line.starts_with("[Metadata]")
-        || line.starts_with("[ThumbnailsConvertor]")
-    {
+    if line.starts_with("[EmbedThumbnail]") || line.starts_with("[Metadata]") {
         return Some(ParsedLine::EmbeddingMetadata);
     }
 
     None
+}
+
+pub fn map_stream_progress(
+    mode: DownloadMode,
+    stream_index: u8,
+    total_streams: u8,
+    raw_ratio: f32,
+) -> (f32, &'static str) {
+    let r = raw_ratio.clamp(0.0, 1.0);
+    if total_streams >= 2 {
+        if stream_index <= 1 {
+            (r * 0.80, "Mengunduh video")
+        } else {
+            (0.80 + r * 0.15, "Mengunduh audio")
+        }
+    } else {
+        match mode {
+            DownloadMode::Video => (r * 0.96, "Mengunduh video"),
+            DownloadMode::Audio => (0.05 + r * 0.83, "Mengunduh audio"),
+        }
+    }
+}
+
+pub fn extract_output_path(raw: &str) -> Option<PathBuf> {
+    let line = raw.trim();
+    let candidate = line
+        .strip_prefix("[Merger] Merging formats into ")
+        .map(|s| s.trim().trim_matches('"'))
+        .or_else(|| {
+            line.strip_prefix("[ExtractAudio] Destination:")
+                .map(str::trim)
+        })
+        .or_else(|| {
+            line.strip_prefix("[Metadata] Adding metadata to ")
+                .map(|s| s.trim().trim_matches('"'))
+        })
+        .or_else(|| {
+            line.strip_prefix("[EmbedThumbnail] ffmpeg: Adding thumbnail to ")
+                .map(|s| s.trim().trim_matches('"'))
+        })
+        .or_else(|| {
+            if line.starts_with("[VideoRemuxer]") {
+                line.split_once("Destination:")
+                    .map(|(_, path)| path.trim().trim_matches('"'))
+            } else {
+                None
+            }
+        })
+        .or_else(|| line.strip_prefix("[download] Destination:").map(str::trim))
+        .or_else(|| {
+            line.strip_prefix("[download]")
+                .and_then(|rest| rest.strip_suffix("has already been downloaded"))
+                .map(str::trim)
+        })?;
+
+    if candidate.is_empty() {
+        None
+    } else {
+        Some(PathBuf::from(candidate))
+    }
 }
 
 pub fn extract_destination_stem(raw: &str) -> Option<String> {
@@ -122,13 +214,14 @@ pub fn extract_destination_stem(raw: &str) -> Option<String> {
 }
 
 pub fn format_download_status(
+    label: &str,
     downloaded_bytes: Option<f64>,
     total_bytes: Option<f64>,
     speed: Option<&str>,
     eta: Option<&str>,
 ) -> String {
     let mut parts = Vec::with_capacity(4);
-    parts.push("Mengunduh".to_string());
+    parts.push(label.to_string());
 
     if let (Some(dl), Some(total)) = (downloaded_bytes, total_bytes) {
         let dl_str = if dl <= 0.0 {
@@ -154,7 +247,7 @@ pub fn format_download_status(
     if parts.len() > 1 {
         parts.join("  •  ")
     } else {
-        "Mengunduh...".to_string()
+        format!("{label}...")
     }
 }
 
@@ -186,28 +279,84 @@ mod tests {
     #[test]
     fn ignores_percent_signs_in_destination_titles() {
         let dest = "[download] Destination: /tmp/Channel - 100% Real Challenge [1080p].f137.mp4";
-        assert_eq!(parse_ytdlp_line(dest), None);
+        assert_eq!(parse_ytdlp_line(dest), Some(ParsedLine::Destination));
         assert_eq!(
             extract_destination_stem(dest).as_deref(),
             Some("Channel - 100% Real Challenge [1080p]")
         );
-        let already = "[download] Channel - 50% Faster Rust.mp4 has already been downloaded";
-        assert_eq!(parse_ytdlp_line(already), None);
+        assert_eq!(
+            extract_output_path(dest),
+            Some(PathBuf::from(
+                "/tmp/Channel - 100% Real Challenge [1080p].f137.mp4"
+            ))
+        );
+        let already = "[download] /tmp/Channel - 50% Faster Rust.mp4 has already been downloaded";
+        assert_eq!(
+            parse_ytdlp_line(already),
+            Some(ParsedLine::AlreadyDownloaded)
+        );
+        assert_eq!(
+            extract_output_path(already),
+            Some(PathBuf::from("/tmp/Channel - 50% Faster Rust.mp4"))
+        );
     }
 
     #[test]
-    fn parses_postprocessing_stages() {
+    fn parses_postprocessing_stages_and_output_paths() {
         assert_eq!(
-            parse_ytdlp_line("[Merger] Merging formats into \"video.mp4\""),
+            parse_ytdlp_line("[info] abc123: Downloading 1 format(s): 399+258"),
+            Some(ParsedLine::FormatPlan { streams: 2 })
+        );
+        assert_eq!(
+            parse_ytdlp_line("[info] abc123: Downloading 1 format(s): 251"),
+            Some(ParsedLine::FormatPlan { streams: 1 })
+        );
+        assert_eq!(
+            parse_ytdlp_line("[ThumbnailsConvertor] Converting thumbnail \"a.webp\" to jpg"),
+            Some(ParsedLine::PreparingThumbnail)
+        );
+        assert_eq!(
+            parse_ytdlp_line("[Merger] Merging formats into \"/tmp/video.mp4\""),
             Some(ParsedLine::Merging)
         );
         assert_eq!(
-            parse_ytdlp_line("[ExtractAudio] Destination: track.mp3"),
+            extract_output_path("[Merger] Merging formats into \"/tmp/video.mp4\""),
+            Some(PathBuf::from("/tmp/video.mp4"))
+        );
+        assert_eq!(
+            parse_ytdlp_line("[ExtractAudio] Destination: /tmp/track.mp3"),
             Some(ParsedLine::ExtractingAudio)
         );
         assert_eq!(
-            parse_ytdlp_line("[EmbedThumbnail] ffmpeg: Adding thumbnail"),
+            extract_output_path("[ExtractAudio] Destination: /tmp/track.mp3"),
+            Some(PathBuf::from("/tmp/track.mp3"))
+        );
+        assert_eq!(
+            parse_ytdlp_line("[EmbedThumbnail] ffmpeg: Adding thumbnail to \"/tmp/track.mp3\""),
             Some(ParsedLine::EmbeddingMetadata)
         );
+        assert_eq!(
+            extract_output_path("[EmbedThumbnail] ffmpeg: Adding thumbnail to \"/tmp/track.mp3\""),
+            Some(PathBuf::from("/tmp/track.mp3"))
+        );
+    }
+
+    #[test]
+    fn maps_two_stream_progress_monotonically_without_reset() {
+        let (v_start, v_lbl) = map_stream_progress(DownloadMode::Video, 1, 2, 0.0);
+        let (v_end, _) = map_stream_progress(DownloadMode::Video, 1, 2, 1.0);
+        let (a_start, a_lbl) = map_stream_progress(DownloadMode::Video, 2, 2, 0.0);
+        let (a_end, _) = map_stream_progress(DownloadMode::Video, 2, 2, 1.0);
+
+        assert_eq!(v_lbl, "Mengunduh video");
+        assert_eq!(a_lbl, "Mengunduh audio");
+        assert!(v_start <= v_end);
+        assert!((v_end - a_start).abs() < 0.001);
+        assert!(a_start < a_end && a_end <= 0.96);
+
+        let (aud_start, aud_lbl) = map_stream_progress(DownloadMode::Audio, 1, 1, 0.0);
+        let (aud_end, _) = map_stream_progress(DownloadMode::Audio, 1, 1, 1.0);
+        assert_eq!(aud_lbl, "Mengunduh audio");
+        assert!(aud_start >= 0.05 && aud_end < 0.92);
     }
 }

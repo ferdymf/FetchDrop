@@ -62,6 +62,7 @@ pub enum Message {
 
     // Folder & Updater
     OpenOutputFolder,
+    OpenDownloadedFile,
     PickOutputFolder,
     OutputFolderPicked(Option<PathBuf>),
     UpdateEngine,
@@ -107,6 +108,7 @@ pub struct FetchDropApp {
     pub shutdown_flag: Arc<AtomicBool>,
     pub active_pid: Option<u32>,
     pub cleanup_slot: Arc<Mutex<Option<CleanupContext>>>,
+    pub last_output_path: Option<PathBuf>,
 
     // Progress & visual feedback
     pub status_text: String,
@@ -165,6 +167,7 @@ impl FetchDropApp {
             shutdown_flag: shutdown_flag.clone(),
             active_pid: None,
             cleanup_slot: Arc::new(Mutex::new(None)),
+            last_output_path: None,
             status_text,
             status_tone,
             target_progress: 0.0,
@@ -357,9 +360,6 @@ impl FetchDropApp {
                     return Task::none();
                 }
                 self.mode = mode;
-                self.fetch_token += 1;
-                self.is_fetching_info = false;
-                self.reset_media_state();
                 Task::none()
             }
 
@@ -430,9 +430,7 @@ impl FetchDropApp {
                 match result {
                     Ok(info) => {
                         let mut info = *info;
-                        if self.mode == DownloadMode::Video
-                            && !info.available_resolutions.is_empty()
-                        {
+                        if !info.available_resolutions.is_empty() {
                             self.available_resolutions = info.available_resolutions.clone();
                             if !self
                                 .available_resolutions
@@ -478,6 +476,7 @@ impl FetchDropApp {
                 self.is_downloading = true;
                 self.cancel_flag = Arc::new(AtomicBool::new(false));
                 self.active_pid = None;
+                self.last_output_path = None;
                 self.display_progress = 0.0;
                 self.target_progress = 0.0;
                 self.set_status(
@@ -541,14 +540,14 @@ impl FetchDropApp {
                     }
                     Task::none()
                 }
-                DownloadEvent::Completed => {
+                DownloadEvent::Completed { output_path } => {
                     self.is_downloading = false;
                     self.active_pid = None;
 
                     let title_short: String = self
                         .media_info
                         .as_ref()
-                        .map(|m| m.title.chars().take(54).collect())
+                        .map(|m| m.title.chars().take(48).collect())
                         .unwrap_or_else(|| "Media".to_string());
                     notify::send_notification(
                         "FetchDrop — Unduhan Selesai",
@@ -558,6 +557,7 @@ impl FetchDropApp {
                     self.url_input.clear();
                     self.fetch_token += 1;
                     self.reset_media_state();
+                    self.last_output_path = output_path;
                     self.set_status(
                         format!("Selesai: {title_short}"),
                         StatusTone::Success,
@@ -598,6 +598,29 @@ impl FetchDropApp {
                     }
                 } else {
                     self.set_status("Folder tujuan tidak ditemukan.", StatusTone::Error, None);
+                }
+                Task::none()
+            }
+
+            Message::OpenDownloadedFile => {
+                if let Some(path) = &self.last_output_path {
+                    if path.is_file() {
+                        if let Err(err) = open::that(path) {
+                            log::warn!("Gagal membuka file {}: {err}", path.display());
+                            self.set_status(
+                                "Gagal membuka file hasil unduhan.",
+                                StatusTone::Error,
+                                None,
+                            );
+                        }
+                    } else {
+                        self.last_output_path = None;
+                        self.set_status(
+                            "File tidak ditemukan (mungkin sudah dipindah atau dihapus).",
+                            StatusTone::Error,
+                            None,
+                        );
+                    }
                 }
                 Task::none()
             }
@@ -643,6 +666,7 @@ impl FetchDropApp {
                 }
 
                 self.is_updating_engine = true;
+                self.last_output_path = None;
                 self.set_status(
                     "Memeriksa pembaruan mesin yt-dlp...",
                     StatusTone::Neutral,
@@ -751,6 +775,7 @@ impl FetchDropApp {
         let token = self.fetch_token;
         self.is_fetching_info = true;
         self.info_error = None;
+        self.last_output_path = None;
         self.set_status(
             format!("Menganalisis stream dari {}...", platform.label()),
             StatusTone::Neutral,
@@ -769,6 +794,7 @@ impl FetchDropApp {
         self.media_info = None;
         self.thumbnail_handle = None;
         self.info_error = None;
+        self.last_output_path = None;
         self.available_resolutions = default_video_resolutions();
         if !self
             .available_resolutions
